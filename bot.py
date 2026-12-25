@@ -211,7 +211,7 @@ def ensure_user(tg_id: int, username: str = "", first_name: str = "", referrer_i
         doc = {
             "tg_id": tg_id,
             "username": username or "",
-            "first_name": first_name or "Miner",
+            "first_name": first_name or "Player",
             "balance": joining_bonus,
             "earnings": {
                 "joining": joining_bonus,
@@ -232,7 +232,7 @@ def ensure_user(tg_id: int, username: str = "", first_name: str = "", referrer_i
         return users_col.find_one({"tg_id": tg_id}) or doc
     except Exception as exc:
         print("ENSURE_USER_ERR:", repr(exc), flush=True)
-        return {"tg_id": tg_id, "username": username, "first_name": first_name or "Miner", "balance": 0.0}
+        return {"tg_id": tg_id, "username": username, "first_name": first_name or "Player", "balance": 0.0}
 
 
 def get_webapp_url():
@@ -303,18 +303,22 @@ def handle_start(message):
     try:
         parts = (message.text or "").split(maxsplit=1)
         ref_id = int(parts[1]) if len(parts) > 1 and parts[1].isdigit() else None
+        raw_first = (getattr(message.from_user, "first_name", None) or "").strip()
+        raw_username = (getattr(message.from_user, "username", None) or "").strip()
+        display_name = raw_first or (f"@{raw_username}" if raw_username else "Player")
+
         ensure_user(
             tg_id=message.from_user.id,
-            username=message.from_user.username or "",
-            first_name=message.from_user.first_name or "Miner",
+            username=raw_username,
+            first_name=raw_first or "Player",
             referrer_id=ref_id,
         )
         s = get_settings()
-        title = html.escape(str(s["bot_title"]))
         sym = html.escape(str(s["token_symbol"]))
+        safe_name = html.escape(display_name)
 
         message_text = (
-            f"Hi! 👋 I’m <b>{title}</b>.\n\n"
+            f"Hi! 👋 I’m <b>{safe_name}</b>.\n\n"
             f"I’ll track your {sym} cycles while you complete tasks and invite friends. "
             f"Tap Start Mining below to open the app and collect rewards!"
         )
