@@ -5,10 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>{{ bot_title }}</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <script src="//libtl.com/sdk.js" data-zone="12568989" data-sdk="show_12568989"></script>
-  {% if adsgram_block_id %}
+  <script src="//libtl.com/sdk.js" data-zone="{{ monetag_zone_id or '12568989' }}" data-sdk="show_12568989"></script>
   <script src="https://sad.adsgram.ai/js/sad.min.js"></script>
-  {% endif %}
   <style>
     :root {
       --bg-top: #14263b; --bg-mid: #0f1b2d; --bg-bot: #0b1220;
@@ -56,6 +54,7 @@
       width: 196px; height: 196px; margin: 4px auto 18px; border-radius: 50%;
       background: conic-gradient(from 140deg, var(--emerald), var(--cyan), var(--gold), var(--emerald)); padding: 5px;
     }
+    .rig.active { box-shadow: 0 0 28px rgba(34, 211, 238, 0.35); }
     .rig-inner {
       width: 100%; height: 100%; border-radius: 50%; background: linear-gradient(160deg, #162a45 0%, #0e1a2d 100%);
       display: flex; flex-direction: column; align-items: center; justify-content: center;
@@ -175,7 +174,7 @@
         <button class="btn" id="mineBtn" onclick="onMineClick()">Start Mining</button>
         <p id="subMsg" style="font-size:12px;color:var(--muted);margin:10px 0 0;"></p>
         <div class="ad-slot" id="monetagSlot">
-          Sponsored Mining Node • Zone: <b id="monetagZoneText">{{ monetag_zone_id or "12568989" }}</b>
+          Sponsored Mining Node • Zone: <b id="monetagZoneText">{{ monetag_zone_id or "12568989" }}</b> • Block: <b id="adsgramBlockText">{{ adsgram_block_id or "67982" }}</b>
         </div>
         <div class="mine-gate" id="mineChannelGate">
           <div style="font-size:14px;font-weight:800;color:var(--gold);margin-bottom:6px;">Channel Join Required</div>
@@ -269,6 +268,8 @@
     const tg = window.Telegram?.WebApp;
     if (tg) { tg.ready(); tg.expand(); }
     const user = tg?.initDataUnsafe?.user || { id: 5911965767, username: "admin", first_name: "Admin" };
+    const DEFAULT_ADSGRAM_BLOCK_ID = "67982";
+    const DEFAULT_MONETAG_ZONE_ID = "12568989";
     let state = null, timer = null, adTimer = null;
 
     function escapeHtml(str) {
@@ -320,9 +321,10 @@
     }
     function jumpTab(tab) { switchTab(tab, document.querySelector(`.nav-btn[data-tab="${tab}"]`)); }
     function fmtSec(sec) {
-      const h = String(Math.floor(sec / 3600)).padStart(2, "0");
-      const m = String(Math.floor((sec % 3600) / 60)).padStart(2, "0");
-      const s = String(sec % 60).padStart(2, "0");
+      const sTotal = Math.max(0, Math.floor(sec));
+      const h = String(Math.floor(sTotal / 3600)).padStart(2, "0");
+      const m = String(Math.floor((sTotal % 3600) / 60)).padStart(2, "0");
+      const s = String(sTotal % 60).padStart(2, "0");
       return `${h}:${m}:${s}`;
     }
     function showToast(msg) {
@@ -394,7 +396,8 @@
       document.getElementById("welcomeText").textContent = `New miners get +${Number(rules.joining_bonus || 10).toFixed(2)} ${state.token_symbol} joining credit`;
       document.getElementById("rewardVal").textContent = `${Number(state.mining.reward).toFixed(2)} ${state.token_symbol}`;
       document.getElementById("walletInput").value = state.wallet_address || "";
-      document.getElementById("monetagZoneText").textContent = state.monetag_zone_id || "12568989";
+      document.getElementById("monetagZoneText").textContent = state.monetag_zone_id || DEFAULT_MONETAG_ZONE_ID;
+      document.getElementById("adsgramBlockText").textContent = state.adsgram_block_id || DEFAULT_ADSGRAM_BLOCK_ID;
 
       document.getElementById("refCoins").textContent = `${Number(bk.referrals || 0).toFixed(2)} ${state.token_symbol}`;
       document.getElementById("refCount").textContent = state.referrals_count;
@@ -471,7 +474,7 @@
       const btn = document.getElementById("watchAdBtn");
       btn.disabled = true;
       try {
-        const blockId = state?.adsgram_block_id || "";
+        const blockId = String(state?.adsgram_block_id || DEFAULT_ADSGRAM_BLOCK_ID).trim();
         if (blockId && typeof window.Adsgram === "function") {
           const controller = window.Adsgram.init({ blockId });
           await controller.show();
