@@ -9,21 +9,7 @@ services:
         sync: false
       - key: MONGO_URI
         sync: false
-      - key: WEBAPP_URL
-        sync: false
       - key: ADMIN_CHAT_ID
         sync: false
-      - key: BOT_TITLE
-        value: USDT Pulse
-      - key: TOKEN_SYMBOL
-        value: USDT
-      - key: MINING_DURATION_SEC
-        value: "7200"
-      - key: MINING_REWARD
-        value: "0.01"
-      - key: MIN_REFERRALS_FOR_WITHDRAW
-        value: "3"
-      - key: MIN_WITHDRAW_AMOUNT
-        value: "5.0"
-      - key: WELCOME_IMAGE_URL
-        value: https://cryptologos.cc/logos/tether-usdt-logo.png
+      - key: WEBAPP_URL
+        sync: false
