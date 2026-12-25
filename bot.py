@@ -18,6 +18,8 @@ ADMIN_ID = int((os.environ.get("ADMIN_ID") or "5911965767").strip())
 WEBAPP_URL = (os.environ.get("WEBAPP_URL") or "https://usdtpulse.onrender.com").strip()
 WEBHOOK_SECRET = (os.environ.get("WEBHOOK_SECRET") or "").strip()
 ADMIN_API_KEY = (os.environ.get("ADMIN_API_KEY") or "").strip()
+ADSGRAM_BLOCK_ID = (os.environ.get("ADSGRAM_BLOCK_ID") or "").strip()
+MONETAG_ZONE_ID = (os.environ.get("MONETAG_ZONE_ID") or "").strip()
 
 if not BOT_TOKEN:
     raise RuntimeError("BOT_TOKEN environment variable is missing.")
@@ -42,6 +44,11 @@ DEFAULT_SETTINGS = {
     "ref_bonus": 1.0,
     "withdraw_unlock_date": "2027-01-05",
     "required_channel": "@DropAlertsIn",
+    "ad_reward": 0.5,
+    "ad_batch_limit": 6,
+    "ad_cooldown_sec": 30,
+    "ad_batch_cooldown_hours": 2.5,
+    "inactive_reminder_hours": 36,
     "tasks": [
         {"task_id": "tg_channel", "title": "Join Official Channel", "reward": 2.0, "url": "https://t.me/DropAlertsIn"},
         {"task_id": "share_bot", "title": "Share with 1 Friend", "reward": 1.5, "url": "https://t.me/USDTPulse_bot"},
@@ -189,17 +196,17 @@ def normalize_earnings(user: dict, joining_bonus: float) -> dict:
 
 def ensure_user(tg_id: int, username: str = "", first_name: str = "", referrer_id: int | None = None):
     tg_id = int(tg_id)
+    now = int(time.time())
     try:
         existing = users_col.find_one({"tg_id": tg_id})
         if existing:
-            updates = {}
+            updates = {"last_active_at": now, "inactive_reminded_at": None}
             if username and existing.get("username") != username:
                 updates["username"] = username
             if first_name and existing.get("first_name") != first_name:
                 updates["first_name"] = first_name
-            if updates:
-                users_col.update_one({"tg_id": tg_id}, {"$set": updates})
-                existing.update(updates)
+            users_col.update_one({"tg_id": tg_id}, {"$set": updates})
+            existing.update(updates)
             return existing
 
         s = get_settings()
@@ -227,7 +234,13 @@ def ensure_user(tg_id: int, username: str = "", first_name: str = "", referrer_i
             "completed_tasks": [],
             "mining_started_at": None,
             "mining_ends_at": None,
-            "created_at": int(time.time()),
+            "mining_notified_at": None,
+            "last_active_at": now,
+            "inactive_reminded_at": None,
+            "ad_watches_in_batch": 0,
+            "ad_last_watch_at": 0,
+            "ad_batch_cooldown_until": 0,
+            "created_at": now,
         }
         users_col.update_one({"tg_id": tg_id}, {"$setOnInsert": doc}, upsert=True)
         return users_col.find_one({"tg_id": tg_id}) or doc
@@ -264,6 +277,44 @@ def build_mining_state(user: dict, s: dict):
         "remaining_sec": remaining_sec,
         "duration_sec": duration_sec,
         "reward": reward,
+    }
+
+
+def build_ad_state(user: dict, s: dict):
+    now = int(time.time())
+    batch_limit = max(1, int(s.get("ad_batch_limit", 6)))
+    ad_cooldown = max(5, int(s.get("ad_cooldown_sec", 30)))
+    batch_cooldown_hours = float(s.get("ad_batch_cooldown_hours", 2.5))
+    ad_reward = float(s.get("ad_reward", 0.5))
+
+    batch_until = int(user.get("ad_batch_cooldown_until") or 0)
+    watches = int(user.get("ad_watches_in_batch") or 0)
+    last_watch = int(user.get("ad_last_watch_at") or 0)
+
+    if batch_until > now:
+        watches = 0
+        return {
+            "status": "batch_cooldown",
+            "watches_in_batch": 0,
+            "batch_limit": batch_limit,
+            "reward": ad_reward,
+            "ad_cooldown_sec": ad_cooldown,
+            "remaining_sec": batch_until - now,
+            "batch_cooldown_hours": batch_cooldown_hours,
+        }
+
+    if batch_until > 0 and batch_until <= now:
+        watches = 0
+
+    next_ad_rem = max(0, (last_watch + ad_cooldown) - now) if watches > 0 else 0
+    return {
+        "status": "ad_cooldown" if next_ad_rem > 0 else "ready",
+        "watches_in_batch": watches,
+        "batch_limit": batch_limit,
+        "reward": ad_reward,
+        "ad_cooldown_sec": ad_cooldown,
+        "remaining_sec": next_ad_rem,
+        "batch_cooldown_hours": batch_cooldown_hours,
     }
 
 
@@ -327,6 +378,79 @@ def send_admin_withdrawal_alert(wd_doc: dict, user_doc: dict, s: dict):
         print("ADMIN_ALERT_ERR:", repr(exc), flush=True)
 
 
+def reminder_worker_loop():
+    time.sleep(20)
+    while True:
+        try:
+            now = int(time.time())
+            s = get_settings()
+            sym = html.escape(str(s.get("token_symbol", "USDT")))
+            min_wd = float(s.get("min_withdraw", 10.0))
+            inactive_sec = int(float(s.get("inactive_reminder_hours", 36)) * 3600)
+            kb = InlineKeyboardMarkup()
+            kb.add(InlineKeyboardButton("Open App", web_app=WebAppInfo(url=get_webapp_url())))
+
+            # 1) Mining completed notification
+            mining_done_users = users_col.find({
+                "mining_ends_at": {"$lte": now, "$ne": None},
+                "mining_notified_at": {"$in": [None, 0]},
+            }).limit(100)
+            for u in mining_done_users:
+                tg_id = u.get("tg_id")
+                if not tg_id:
+                    continue
+                claimed = users_col.find_one_and_update(
+                    {"tg_id": tg_id, "mining_notified_at": {"$in": [None, 0]}},
+                    {"$set": {"mining_notified_at": now}},
+                )
+                if not claimed:
+                    continue
+                try:
+                    bot.send_message(
+                        tg_id,
+                        f"Your mining cycle is complete! Come back and claim your <b>{sym}</b> rewards now.",
+                        reply_markup=kb,
+                    )
+                except Exception as exc:
+                    print("MINE_NOTIFY_ERR:", tg_id, repr(exc), flush=True)
+
+            # 2) Inactive user withdrawal reminder (36h default)
+            inactive_cutoff = now - inactive_sec
+            inactive_users = users_col.find({
+                "last_active_at": {"$lte": inactive_cutoff},
+                "inactive_reminded_at": {"$in": [None, 0]},
+            }).limit(100)
+            for u in inactive_users:
+                tg_id = u.get("tg_id")
+                if not tg_id:
+                    continue
+                bal = float(u.get("balance", 0.0))
+                needed = max(0.0, min_wd - bal)
+                claimed = users_col.find_one_and_update(
+                    {"tg_id": tg_id, "inactive_reminded_at": {"$in": [None, 0]}},
+                    {"$set": {"inactive_reminded_at": now}},
+                )
+                if not claimed:
+                    continue
+                if needed > 0:
+                    msg = (
+                        f"You still need <b>{needed:.2f} {sym}</b> to reach the minimum withdrawal. "
+                        f"Come back and claim your {sym} now!"
+                    )
+                else:
+                    msg = f"Your {sym} balance is ready for withdrawal! Come back and claim your {sym} now!"
+                try:
+                    bot.send_message(tg_id, msg, reply_markup=kb)
+                except Exception as exc:
+                    print("INACTIVE_NOTIFY_ERR:", tg_id, repr(exc), flush=True)
+        except Exception as exc:
+            print("REMINDER_LOOP_ERR:", repr(exc), flush=True)
+        time.sleep(60)
+
+
+threading.Thread(target=reminder_worker_loop, daemon=True).start()
+
+
 @bot.message_handler(commands=["start"])
 @bot.message_handler(func=lambda m: bool(m.text and m.text.strip().startswith("/start")))
 def handle_start(message):
@@ -372,6 +496,8 @@ def handle_admin(message):
         f"Joining Bonus: <b>{s['joining_bonus']} {html.escape(str(s['token_symbol']))}</b>\n"
         f"Reward / Cycle: <b>{s['reward_per_cycle']} {html.escape(str(s['token_symbol']))}</b>\n"
         f"Cycle Duration: <b>{s['cycle_hours']} hrs</b>\n"
+        f"Ad Reward: <b>{s['ad_reward']} {html.escape(str(s['token_symbol']))}</b>\n"
+        f"Ad Batch: <b>{s['ad_batch_limit']} ads</b> / <b>{s['ad_cooldown_sec']}s</b> / <b>{s['ad_batch_cooldown_hours']}h cooldown</b>\n"
         f"Min Withdraw: <b>{s['min_withdraw']} {html.escape(str(s['token_symbol']))}</b>\n"
         f"Min Verified Referrals: <b>{s['min_referrals']}</b>\n"
         f"Ref Bonus: <b>{s['ref_bonus']} {html.escape(str(s['token_symbol']))}</b>\n"
@@ -450,7 +576,13 @@ def index():
     if request.path == "/health":
         return jsonify({"status": "ok"}), 200
     s = get_settings()
-    return render_template("index.html", token_symbol=s["token_symbol"], bot_title=s["bot_title"])
+    return render_template(
+        "index.html",
+        token_symbol=s["token_symbol"],
+        bot_title=s["bot_title"],
+        adsgram_block_id=ADSGRAM_BLOCK_ID,
+        monetag_zone_id=MONETAG_ZONE_ID,
+    )
 
 
 @app.route("/api/state", methods=["POST"])
@@ -458,7 +590,7 @@ def api_state():
     data = request.get_json(silent=True) or {}
     tg_id = data.get("tg_id")
     if not tg_id:
-        return jsonify({"error": "tg_id required"}), 400
+        return jsonify({"error": "tg_id is required"}), 400
     tg_id = int(tg_id)
     user = ensure_user(tg_id, data.get("username", ""), data.get("first_name", ""))
     sync_referrer_qualification(tg_id)
@@ -514,6 +646,9 @@ def api_state():
         "completed_tasks": user.get("completed_tasks", []),
         "tasks": s.get("tasks", []),
         "mining": build_mining_state(user, s),
+        "ads": build_ad_state(user, s),
+        "adsgram_block_id": ADSGRAM_BLOCK_ID,
+        "monetag_zone_id": MONETAG_ZONE_ID,
         "withdrawals": wds,
         "withdraw_unlocked": withdraw_unlocked,
         "channel_verified": channel_verified,
@@ -535,7 +670,7 @@ def api_mine_start():
     data = request.get_json(silent=True) or {}
     tg_id = int(data.get("tg_id") or 0)
     if not tg_id:
-        return jsonify({"error": "tg_id required"}), 400
+        return jsonify({"error": "tg_id is required"}), 400
     user = ensure_user(tg_id)
     s = get_settings()
     req_channel = normalize_channel_handle(s.get("required_channel") or "")
@@ -549,9 +684,12 @@ def api_mine_start():
 
     now = int(time.time())
     if user.get("mining_ends_at") and now < int(user["mining_ends_at"]):
-        return jsonify({"error": "Mining cycle already active"}), 400
+        return jsonify({"error": "Mining cycle is already active."}), 400
     ends_at = now + int(float(s["cycle_hours"]) * 3600)
-    users_col.update_one({"tg_id": tg_id}, {"$set": {"mining_started_at": now, "mining_ends_at": ends_at}})
+    users_col.update_one(
+        {"tg_id": tg_id},
+        {"$set": {"mining_started_at": now, "mining_ends_at": ends_at, "mining_notified_at": None}},
+    )
     return jsonify({"ok": True, "ends_at": ends_at})
 
 
@@ -560,7 +698,7 @@ def api_mine_claim():
     data = request.get_json(silent=True) or {}
     tg_id = int(data.get("tg_id") or 0)
     if not tg_id:
-        return jsonify({"error": "tg_id required"}), 400
+        return jsonify({"error": "tg_id is required"}), 400
     ensure_user(tg_id)
     s = get_settings()
     now = int(time.time())
@@ -569,13 +707,83 @@ def api_mine_claim():
         {"tg_id": tg_id, "mining_ends_at": {"$lte": now, "$ne": None}},
         {
             "$inc": {"balance": reward, "earnings.mining": reward},
-            "$set": {"mining_started_at": None, "mining_ends_at": None},
+            "$set": {"mining_started_at": None, "mining_ends_at": None, "mining_notified_at": None},
         },
         return_document=ReturnDocument.AFTER,
     )
     if not updated:
-        return jsonify({"error": "Nothing to claim yet"}), 400
+        return jsonify({"error": "Nothing to claim yet."}), 400
     return jsonify({"ok": True, "reward": reward, "balance": float(updated["balance"])})
+
+
+@app.route("/api/ads/claim", methods=["POST"])
+def api_ads_claim():
+    data = request.get_json(silent=True) or {}
+    tg_id = int(data.get("tg_id") or 0)
+    if not tg_id:
+        return jsonify({"error": "tg_id is required"}), 400
+
+    user = ensure_user(tg_id)
+    s = get_settings()
+    req_channel = normalize_channel_handle(s.get("required_channel") or "")
+    ok, _ = is_user_channel_verified(tg_id, s)
+    if req_channel and not ok:
+        return jsonify({
+            "error": f"Join {req_channel} first to verify rewards.",
+            "code": "CHANNEL_REQUIRED",
+            "required_channel": req_channel,
+        }), 403
+
+    now = int(time.time())
+    batch_limit = max(1, int(s.get("ad_batch_limit", 6)))
+    ad_cooldown = max(5, int(s.get("ad_cooldown_sec", 30)))
+    batch_cooldown_sec = int(float(s.get("ad_batch_cooldown_hours", 2.5)) * 3600)
+    reward = float(s.get("ad_reward", 0.5))
+
+    batch_until = int(user.get("ad_batch_cooldown_until") or 0)
+    if batch_until > now:
+        rem = batch_until - now
+        hrs = rem / 3600.0
+        return jsonify({
+            "error": f"Batch limit reached. Please wait {hrs:.1f} hours before watching ads again.",
+            "remaining_sec": rem,
+        }), 429
+
+    watches = int(user.get("ad_watches_in_batch") or 0) if batch_until <= now else 0
+    last_watch = int(user.get("ad_last_watch_at") or 0)
+    if watches > 0 and now < last_watch + ad_cooldown:
+        rem = (last_watch + ad_cooldown) - now
+        return jsonify({
+            "error": f"Please wait {rem} seconds before watching the next ad.",
+            "remaining_sec": rem,
+        }), 429
+
+    new_watches = watches + 1
+    new_batch_until = (now + batch_cooldown_sec) if new_watches >= batch_limit else 0
+
+    updated = users_col.find_one_and_update(
+        {"tg_id": tg_id},
+        {
+            "$inc": {"balance": reward, "earnings.tasks": reward},
+            "$set": {
+                "ad_watches_in_batch": 0 if new_watches >= batch_limit else new_watches,
+                "ad_last_watch_at": now,
+                "ad_batch_cooldown_until": new_batch_until,
+                "last_active_at": now,
+                "inactive_reminded_at": None,
+            },
+        },
+        return_document=ReturnDocument.AFTER,
+    )
+    return jsonify({
+        "ok": True,
+        "reward": reward,
+        "balance": float(updated["balance"]),
+        "watches_in_batch": 0 if new_watches >= batch_limit else new_watches,
+        "batch_limit": batch_limit,
+        "batch_completed": new_watches >= batch_limit,
+        "batch_cooldown_hours": float(s.get("ad_batch_cooldown_hours", 2.5)),
+    })
 
 
 @app.route("/api/task/claim", methods=["POST"])
@@ -584,12 +792,12 @@ def api_task_claim():
     tg_id = int(data.get("tg_id") or 0)
     task_id = (data.get("task_id") or "").strip()
     if not tg_id or not task_id:
-        return jsonify({"error": "Missing parameters"}), 400
+        return jsonify({"error": "Missing parameters."}), 400
 
     s = get_settings()
     task = next((t for t in s.get("tasks", []) if t["task_id"] == task_id), None)
     if not task:
-        return jsonify({"error": "Task not found"}), 404
+        return jsonify({"error": "Task not found."}), 404
 
     req_channel = normalize_channel_handle(s.get("required_channel") or "")
     ok, _ = is_user_channel_verified(tg_id, s)
@@ -608,7 +816,7 @@ def api_task_claim():
         return_document=ReturnDocument.AFTER,
     )
     if not updated:
-        return jsonify({"error": "Task already claimed"}), 400
+        return jsonify({"error": "Task already claimed."}), 400
 
     qualified_now = sync_referrer_qualification(tg_id)
     return jsonify({
@@ -627,22 +835,22 @@ def api_withdraw():
     try:
         amount = float(data.get("amount") or 0)
     except (TypeError, ValueError):
-        return jsonify({"error": "Invalid amount"}), 400
+        return jsonify({"error": "Invalid amount."}), 400
 
     if not math.isfinite(amount) or amount <= 0:
-        return jsonify({"error": "Invalid amount"}), 400
+        return jsonify({"error": "Invalid amount."}), 400
     if not tg_id or len(wallet) < 10:
-        return jsonify({"error": "Enter a valid Trust Wallet address"}), 400
+        return jsonify({"error": "Enter a valid Trust Wallet address."}), 400
 
     user = ensure_user(tg_id)
     s = get_settings()
 
     if not is_withdraw_date_open(s):
-        return jsonify({"error": f"Withdrawals open on {s.get('withdraw_unlock_date')}"}), 400
+        return jsonify({"error": f"Withdrawals open on {s.get('withdraw_unlock_date')}."}), 400
     if amount < float(s["min_withdraw"]):
-        return jsonify({"error": f"Minimum withdrawal is {s['min_withdraw']} {s['token_symbol']}"}), 400
+        return jsonify({"error": f"Minimum withdrawal is {s['min_withdraw']} {s['token_symbol']}."}), 400
     if int(user.get("referrals_count", 0)) < int(s["min_referrals"]):
-        return jsonify({"error": f"At least {s['min_referrals']} verified referrals required"}), 400
+        return jsonify({"error": f"At least {s['min_referrals']} verified referrals required."}), 400
 
     debited = users_col.find_one_and_update(
         {"tg_id": tg_id, "balance": {"$gte": amount}},
@@ -650,7 +858,7 @@ def api_withdraw():
         return_document=ReturnDocument.AFTER,
     )
     if not debited:
-        return jsonify({"error": "Insufficient balance"}), 400
+        return jsonify({"error": "Insufficient balance."}), 400
 
     wd_id = f"WD{int(time.time())}{tg_id % 1000}"
     wd_doc = {
@@ -676,16 +884,11 @@ def api_admin_state():
     s_clean = {k: v for k, v in s.items() if k != "_id"}
     users_count = users_col.count_documents({})
     pending_wds = list(withdrawals_col.find({"status": "pending"}, {"_id": 0}).sort("created_at", -1).limit(50))
-    recent_wds = list(withdrawals_col.find({}, {"_id": 0}).sort("created_at", -1).limit(25))
     return jsonify({
         "ok": True,
         "settings": s_clean,
-        "stats": {
-            "users_count": users_count,
-            "pending_withdrawals_count": len(pending_wds),
-        },
+        "stats": {"users_count": users_count, "pending_withdrawals_count": len(pending_wds)},
         "pending_withdrawals": pending_wds,
-        "recent_withdrawals": recent_wds,
     })
 
 
@@ -694,8 +897,11 @@ def api_admin_settings():
     if not is_admin_request_authorized():
         return jsonify({"error": "Unauthorized"}), 401
     data = request.get_json(silent=True) or {}
-    allowed_floats = ("joining_bonus", "reward_per_cycle", "cycle_hours", "min_withdraw", "ref_bonus")
-    allowed_ints = ("min_referrals",)
+    allowed_floats = (
+        "joining_bonus", "reward_per_cycle", "cycle_hours", "min_withdraw",
+        "ref_bonus", "ad_reward", "ad_batch_cooldown_hours", "inactive_reminder_hours",
+    )
+    allowed_ints = ("min_referrals", "ad_batch_limit", "ad_cooldown_sec")
     allowed_strs = ("bot_title", "token_symbol", "withdraw_unlock_date", "required_channel")
 
     patch = {}
