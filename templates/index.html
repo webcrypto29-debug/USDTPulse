@@ -14,10 +14,8 @@
       --card-2: rgba(16, 28, 46, 0.85);
       --border: rgba(125, 211, 252, 0.18);
       --gold: #fbbf24;
-      --gold-soft: rgba(251, 191, 36, 0.16);
       --emerald: #10b981;
       --cyan: #22d3ee;
-      --violet: #8b5cf6;
       --text: #f8fafc;
       --muted: #9fb3c8;
     }
@@ -182,6 +180,15 @@
       background: linear-gradient(90deg, #fbbf24, #34d399); color: #0b1220;
       padding: 10px 18px; border-radius: 999px; font-weight: 800; font-size: 12px; display: none;
     }
+    .mine-gate {
+      display: none;
+      margin-top: 14px;
+      padding: 14px;
+      border-radius: 16px;
+      background: rgba(11, 18, 32, 0.92);
+      border: 1px solid rgba(251, 191, 36, 0.45);
+      text-align: center;
+    }
   </style>
 </head>
 <body>
@@ -219,6 +226,15 @@
 
         <button class="btn" id="mineBtn" onclick="onMineClick()">Start Mining</button>
         <p id="subMsg" style="font-size:12px;color:var(--muted);margin:10px 0 0;"></p>
+
+        <!-- Start Mining के अंदर वाला join + verify gate -->
+        <div class="mine-gate" id="mineChannelGate">
+          <div style="font-size:14px;font-weight:800;color:var(--gold);margin-bottom:6px;">Channel Join Required</div>
+          <div id="mineGateText" style="font-size:12px;color:var(--muted);margin-bottom:12px;"></div>
+          <a id="mineGateJoinLink" href="https://t.me/DropAlertsIn" target="_blank" class="btn" style="display:block;text-decoration:none;padding:12px;margin-bottom:8px;">1. Join @DropAlertsIn</a>
+          <button class="copy-btn" style="width:100%;padding:12px;" onclick="verifyAndStartMining()">2. Verify &amp; Start Mining</button>
+          <div id="mineGateErr" style="font-size:12px;color:#fca5a5;margin-top:8px;"></div>
+        </div>
       </div>
 
       <div class="card">
@@ -319,6 +335,32 @@
     let state = null;
     let timer = null;
 
+    function escapeHtml(str) {
+      return String(str ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function getChannelUrl(ch) {
+      const clean = String(ch || "DropAlertsIn").replace(/^@/, "").trim();
+      return `https://t.me/${clean || "DropAlertsIn"}`;
+    }
+
+    function openMineGate(reqCh, errText) {
+      const ch = reqCh || state?.rules?.required_channel || "@DropAlertsIn";
+      document.getElementById("mineGateText").textContent = `Pehle ${ch} join karo, phir verify karke mining start hogi.`;
+      document.getElementById("mineGateJoinLink").href = getChannelUrl(ch);
+      document.getElementById("mineGateErr").textContent = errText || "";
+      document.getElementById("mineChannelGate").style.display = "block";
+    }
+
+    function hideMineGate() {
+      document.getElementById("mineGateErr").textContent = "";
+      document.getElementById("mineChannelGate").style.display = "none";
+    }
+
     function switchTab(tab, btn) {
       document.querySelectorAll(".page").forEach(p => p.classList.remove("active"));
       document.querySelectorAll(".nav-btn").forEach(b => b.classList.remove("active"));
@@ -342,45 +384,52 @@
       setTimeout(() => el.style.display = "none", 2200);
     }
     async function loadState() {
-      const res = await fetch("/api/state", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ tg_id: user.id, username: user.username, first_name: user.first_name })
-      });
-      state = await res.json();
-      if (!state.error) render();
+      try {
+        const res = await fetch("/api/state", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ tg_id: user.id, username: user.username, first_name: user.first_name })
+        });
+        const data = await res.json();
+        if (!data.error) {
+          state = data;
+          render();
+        }
+      } catch (e) {
+        showToast("Syncing state...");
+      }
     }
     function render() {
-      const sym = state.token_symbol;
+      const sym = escapeHtml(state.token_symbol);
       const rules = state.rules || {};
       const bk = state.earnings || { joining: 0, mining: 0, tasks: 0, referrals: 0 };
 
-      document.getElementById("topBalance").textContent = `${Number(state.balance).toFixed(2)} ${sym}`;
-      document.getElementById("walletBalance").textContent = `${Number(state.balance).toFixed(2)} ${sym}`;
-      document.getElementById("welcomeText").textContent = `New miners get +${Number(rules.joining_bonus || 10).toFixed(2)} ${sym} joining credit`;
-      document.getElementById("rewardVal").textContent = `${Number(state.mining.reward).toFixed(2)} ${sym}`;
+      document.getElementById("topBalance").textContent = `${Number(state.balance).toFixed(2)} ${state.token_symbol}`;
+      document.getElementById("walletBalance").textContent = `${Number(state.balance).toFixed(2)} ${state.token_symbol}`;
+      document.getElementById("welcomeText").textContent = `New miners get +${Number(rules.joining_bonus || 10).toFixed(2)} ${state.token_symbol} joining credit`;
+      document.getElementById("rewardVal").textContent = `${Number(state.mining.reward).toFixed(2)} ${state.token_symbol}`;
       document.getElementById("walletInput").value = state.wallet_address || "";
 
-      document.getElementById("refCoins").textContent = `${Number(bk.referrals || 0).toFixed(2)} ${sym}`;
+      document.getElementById("refCoins").textContent = `${Number(bk.referrals || 0).toFixed(2)} ${state.token_symbol}`;
       document.getElementById("refCount").textContent = state.referrals_count;
       document.getElementById("refReq").textContent = rules.min_referrals ?? 3;
-      document.getElementById("refBonusTag").textContent = `+${Number(rules.ref_bonus || 1).toFixed(2)} ${sym}`;
+      document.getElementById("refBonusTag").textContent = `+${Number(rules.ref_bonus || 1).toFixed(2)} ${state.token_symbol}`;
       document.getElementById("refReqTag").textContent = `${rules.min_referrals ?? 3} Referrals`;
       document.getElementById("refLink").value = `https://t.me/${state.bot_username || "USDTPulse_bot"}?start=${user.id}`;
 
-      document.getElementById("bkJoin").textContent = `${Number(bk.joining).toFixed(2)} ${sym}`;
-      document.getElementById("bkMine").textContent = `${Number(bk.mining).toFixed(2)} ${sym}`;
-      document.getElementById("bkTask").textContent = `${Number(bk.tasks).toFixed(2)} ${sym}`;
-      document.getElementById("bkRef").textContent = `${Number(bk.referrals).toFixed(2)} ${sym}`;
+      document.getElementById("bkJoin").textContent = `${Number(bk.joining).toFixed(2)} ${state.token_symbol}`;
+      document.getElementById("bkMine").textContent = `${Number(bk.mining).toFixed(2)} ${state.token_symbol}`;
+      document.getElementById("bkTask").textContent = `${Number(bk.tasks).toFixed(2)} ${state.token_symbol}`;
+      document.getElementById("bkRef").textContent = `${Number(bk.referrals).toFixed(2)} ${state.token_symbol}`;
 
       const unlocked = Boolean(state.withdraw_unlocked);
       const unlockDate = rules.withdraw_unlock_date || "Set by Admin";
       document.getElementById("unlockBadge").textContent = unlocked ? "Withdraw Open" : `Opens ${unlockDate}`;
       document.getElementById("homeRefProg").textContent = `${state.referrals_count} / ${rules.min_referrals ?? 3} Refs`;
       document.getElementById("homeUnlockInfo").textContent =
-        `Min payout: ${rules.min_withdraw} ${sym} • Referral requirement: ${state.referrals_count}/${rules.min_referrals} • Schedule: ${unlockDate}`;
+        `Min payout: ${rules.min_withdraw} ${state.token_symbol} • Referral requirement: ${state.referrals_count}/${rules.min_referrals} • Schedule: ${unlockDate}`;
       document.getElementById("wdScheduleBox").textContent = unlocked
-        ? `Withdrawals are OPEN now (Min ${rules.min_withdraw} ${sym}, ${rules.min_referrals} referrals met).`
+        ? `Withdrawals are OPEN now (Min ${rules.min_withdraw} ${state.token_symbol}, ${rules.min_referrals} referrals met).`
         : `Withdrawals locked until admin release date (${unlockDate}) AND ${rules.min_referrals} active referrals.`;
 
       clearInterval(timer);
@@ -395,7 +444,7 @@
         timerEl.textContent = "00:00:00";
         statusEl.textContent = "Claim Ready";
         btn.disabled = false;
-        btn.textContent = `Claim +${state.mining.reward} ${sym}`;
+        btn.textContent = `Claim +${state.mining.reward} ${state.token_symbol}`;
         btn.dataset.mode = "claim";
       } else if (state.mining.status === "mining") {
         rig.classList.add("active");
@@ -417,22 +466,26 @@
         btn.dataset.mode = "start";
       }
 
+      if (state.channel_verified !== false) {
+        hideMineGate();
+      }
+
       const taskHtml = (state.tasks || []).map(t => {
         const done = (state.completed_tasks || []).includes(t.task_id);
         return `<div class="row-card">
           <div>
-            <div style="font-weight:700;font-size:13px;">${t.title}</div>
-            <div style="font-size:11px;color:var(--gold);margin-top:2px;">+${t.reward} ${sym}</div>
+            <div style="font-weight:700;font-size:13px;">${escapeHtml(t.title)}</div>
+            <div style="font-size:11px;color:var(--gold);margin-top:2px;">+${escapeHtml(t.reward)} ${sym}</div>
           </div>
-          <button class="claim-btn" ${done ? "disabled" : ""} onclick="claimTask('${t.task_id}', '${t.url}')">${done ? "Done" : "Claim"}</button>
+          <button class="claim-btn" ${done ? "disabled" : ""} data-task-id="${escapeHtml(t.task_id)}" data-task-url="${escapeHtml(t.url || "")}" onclick="claimTaskFromEl(this)">${done ? "Done" : "Claim"}</button>
         </div>`;
       }).join("");
       document.getElementById("tasksList").innerHTML = taskHtml;
       document.getElementById("homeQuickTasks").innerHTML = (state.tasks || []).slice(0, 2).map(t => {
         const done = (state.completed_tasks || []).includes(t.task_id);
         return `<div class="row-card">
-          <span style="font-size:13px;font-weight:600;">${t.title}</span>
-          <span class="tag">${done ? "Completed" : "+" + t.reward + " " + sym}</span>
+          <span style="font-size:13px;font-weight:600;">${escapeHtml(t.title)}</span>
+          <span class="tag">${done ? "Completed" : "+" + escapeHtml(t.reward) + " " + sym}</span>
         </div>`;
       }).join("");
 
@@ -441,10 +494,10 @@
       document.getElementById("friendsList").innerHTML = friends.length
         ? friends.map(f => `<div class="row-card">
             <div>
-              <div style="font-weight:700;font-size:13px;">${f.first_name || "Miner"}${f.username ? " (@" + f.username + ")" : ""}</div>
-              <div style="font-size:11px;color:var(--muted);">Tasks completed: ${f.completed_tasks_count || 0}</div>
+              <div style="font-weight:700;font-size:13px;">${escapeHtml(f.first_name || "Miner")}${f.username ? " (@" + escapeHtml(f.username) + ")" : ""}</div>
+              <div style="font-size:11px;color:var(--muted);">Tasks completed: ${Number(f.completed_tasks_count || 0)}/${Number(f.required_tasks_count || 0)}</div>
             </div>
-            <span class="tag">Active</span>
+            <span class="tag">${f.qualified ? "Verified" : "Pending"}</span>
           </div>`).join("")
         : `<div style="font-size:12px;color:var(--muted);text-align:center;padding:8px;">No invited friends yet. Share your link to unlock payouts.</div>`;
 
@@ -453,11 +506,41 @@
         ? wds.map(w => `<div class="row-card">
             <div>
               <div style="font-weight:700;font-size:13px;">${Number(w.amount).toFixed(2)} ${sym}</div>
-              <div style="font-size:11px;color:var(--muted);">${String(w.wallet_address || "").slice(0, 18)}...</div>
+              <div style="font-size:11px;color:var(--muted);">${escapeHtml(String(w.wallet_address || "").slice(0, 18))}...</div>
             </div>
-            <span class="tag">${String(w.status || "pending").toUpperCase()}</span>
+            <span class="tag">${escapeHtml(String(w.status || "pending").toUpperCase())}</span>
           </div>`).join("")
         : `<div style="font-size:12px;color:var(--muted);text-align:center;padding:8px;">No withdrawal requests yet.</div>`;
+    }
+
+    async function startMiningRequest() {
+      const btn = document.getElementById("mineBtn");
+      const msg = document.getElementById("subMsg");
+      btn.disabled = true;
+      const res = await fetch("/api/mine/start", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ tg_id: user.id })
+      });
+      const data = await res.json();
+      if (res.status === 403 && data.code === "CHANNEL_REQUIRED") {
+        openMineGate(data.required_channel, data.error);
+        btn.disabled = false;
+        return;
+      }
+      hideMineGate();
+      msg.textContent = data.ok ? "Mining cycle started!" : (data.error || "Failed");
+      await loadState();
+    }
+
+    async function verifyAndStartMining() {
+      document.getElementById("mineGateErr").textContent = "Checking membership...";
+      await loadState();
+      if (state && state.channel_verified === false) {
+        openMineGate(state.rules?.required_channel, "Abhi join nahi dikh raha. Join karke dobara Verify dabao.");
+        return;
+      }
+      hideMineGate();
+      await startMiningRequest();
     }
 
     async function onMineClick() {
@@ -465,14 +548,12 @@
       const msg = document.getElementById("subMsg");
       msg.textContent = "";
       if (btn.dataset.mode === "start") {
-        btn.disabled = true;
-        const res = await fetch("/api/mine/start", {
-          method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ tg_id: user.id })
-        });
-        const data = await res.json();
-        msg.textContent = data.ok ? "Mining cycle started!" : (data.error || "Failed");
-        await loadState();
+        const reqCh = (state?.rules?.required_channel || "").trim();
+        if (reqCh && state?.channel_verified === false) {
+          openMineGate(reqCh);
+          return;
+        }
+        await startMiningRequest();
       } else if (btn.dataset.mode === "claim") {
         const res = await fetch("/api/mine/claim", {
           method: "POST", headers: { "Content-Type": "application/json" },
@@ -483,13 +564,23 @@
         await loadState();
       }
     }
-    async function claimTask(tid, url) {
-      if (url) window.open(url, "_blank");
+    async function claimTaskFromEl(el) {
+      const tid = el.dataset.taskId;
+      const url = el.dataset.taskUrl;
+      if (url && /^https?:\/\//i.test(url)) {
+        if (tg?.openLink) tg.openLink(url);
+        else window.open(url, "_blank");
+      }
       const res = await fetch("/api/task/claim", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ tg_id: user.id, task_id: tid })
       });
       const data = await res.json();
+      if (res.status === 403 && data.code === "CHANNEL_REQUIRED") {
+        jumpTab("home");
+        openMineGate(data.required_channel, data.error);
+        return;
+      }
       if (data.ok) showToast(`Task +${data.reward} ${state.token_symbol}!`);
       await loadState();
     }
