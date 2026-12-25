@@ -1,20 +1,31 @@
 import os
 import time
+import math
+import json
+import hmac
+import hashlib
+import logging
 import threading
+from urllib.parse import parse_qsl
 from flask import Flask, request, jsonify, render_template
 from pymongo import MongoClient, ReturnDocument
 import telebot
 from telebot.types import InlineKeyboardMarkup, InlineKeyboardButton, WebAppInfo
 
-BOT_TOKEN = (os.environ.get("BOT_TOKEN") or "9265810522:AAE_pfB70FNT7a4Kw69dCdk1PPsKbVRL5hE").strip()
+logging.basicConfig(level=logging.INFO)
+
+BOT_TOKEN = (os.environ.get("BOT_TOKEN") or "").strip()
 MONGO_URI = (os.environ.get("MONGO_URI") or "").strip()
 ADMIN_ID = int((os.environ.get("ADMIN_ID") or "5911965767").strip())
 WEBAPP_URL = (os.environ.get("WEBAPP_URL") or "https://usdtpulse.onrender.com").strip()
+WEBHOOK_SECRET = (os.environ.get("WEBHOOK_SECRET") or "").strip()
 DEFAULT_BANNER_URL = (
     os.environ.get("WELCOME_BANNER_URL")
     or "https://images.unsplash.com/photo-1621761191319-c6fb62004040?auto=format&fit=crop&w=1200&q=80"
 ).strip()
 
+if not BOT_TOKEN:
+    raise RuntimeError("BOT_TOKEN environment variable is missing.")
 if not MONGO_URI:
     raise RuntimeError("MONGO_URI environment variable is missing.")
 
@@ -91,7 +102,8 @@ def is_user_channel_verified(tg_id: int, s: dict) -> bool:
     try:
         member = bot.get_chat_member(channel, int(tg_id))
         return getattr(member, "status", "") in ("member", "administrator", "creator")
-    except Exception:
+    except Exception as exc:
+        print("CHANNEL_CHECK_ERR:", repr(exc), flush=True)
         return False
 
 
@@ -234,8 +246,37 @@ def build_mining_state(user: dict, s: dict):
     }
 
 
+def verify_telegram_webapp_init_data(init_data: str, bot_token: str, max_age_sec: int = 86400) -> dict | None:
+    if not init_data:
+        return None
+    pairs = dict(parse_qsl(init_data, keep_blank_values=True))
+    received_hash = pairs.pop("hash", None)
+    if not received_hash:
+        return None
+
+    auth_date = int(pairs.get("auth_date", "0") or 0)
+    if auth_date and (int(time.time()) - auth_date) > max_age_sec:
+        return None
+
+    data_check_string = "\n".join(f"{k}={v}" for k, v in sorted(pairs.items()))
+    secret_key = hmac.new(b"WebAppData", bot_token.encode("utf-8"), hashlib.sha256).digest()
+    computed_hash = hmac.new(secret_key, data_check_string.encode("utf-8"), hashlib.sha256).hexdigest()
+
+    if not hmac.compare_digest(computed_hash, received_hash):
+        return None
+
+    user_raw = pairs.get("user")
+    if not user_raw:
+        return None
+    try:
+        return json.loads(user_raw)
+    except Exception:
+        return None
+
+
 bot = telebot.TeleBot(BOT_TOKEN, parse_mode="HTML")
 app = Flask(__name__, template_folder="templates")
+app.logger.setLevel(logging.INFO)
 
 
 def is_admin(user_id: int) -> bool:
@@ -261,12 +302,21 @@ def send_admin_withdrawal_alert(wd_doc: dict, user_doc: dict, s: dict):
     try:
         bot.send_message(ADMIN_ID, text, reply_markup=kb)
     except Exception as exc:
+        print("ADMIN_ALERT_ERR:", repr(exc), flush=True)
         app.logger.exception("Admin alert failed: %s", exc)
 
 
 @bot.message_handler(commands=["start"])
 def handle_start(message):
-    app.logger.info("START from user_id=%s chat_id=%s", message.from_user.id, message.chat.id)
+    print(
+        "HANDLE_START:",
+        getattr(message.from_user, "id", None),
+        "chat=",
+        getattr(message.chat, "id", None),
+        "text=",
+        repr(message.text),
+        flush=True,
+    )
     try:
         parts = (message.text or "").split(maxsplit=1)
         ref_id = int(parts[1]) if len(parts) > 1 and parts[1].isdigit() else None
@@ -298,10 +348,12 @@ def handle_start(message):
                 bot.send_photo(message.chat.id, banner, caption=caption, reply_markup=kb)
                 return
             except Exception as photo_err:
+                print("SEND_PHOTO_ERR:", repr(photo_err), flush=True)
                 app.logger.exception("send_photo failed, falling back to text: %s", photo_err)
 
         bot.send_message(message.chat.id, caption, reply_markup=kb)
     except Exception as exc:
+        print("HANDLE_START_ERR:", repr(exc), flush=True)
         app.logger.exception("handle_start crashed: %s", exc)
         try:
             bot.send_message(message.chat.id, "USDT Pulse is live. Open it from the Menu button.")
@@ -651,8 +703,13 @@ def api_withdraw():
     data = request.get_json(silent=True) or {}
     tg_id = int(data.get("tg_id") or 0)
     wallet = (data.get("wallet_address") or "").strip()
-    amount = float(data.get("amount") or 0)
+    try:
+        amount = float(data.get("amount") or 0)
+    except (TypeError, ValueError):
+        return jsonify({"error": "Invalid amount"}), 400
 
+    if not math.isfinite(amount) or amount <= 0:
+        return jsonify({"error": "Invalid amount"}), 400
     if not tg_id or len(wallet) < 10:
         return jsonify({"error": "Enter a valid Trust Wallet address"}), 400
 
@@ -690,11 +747,17 @@ def api_withdraw():
 
 @app.route(f"/webhook/{BOT_TOKEN}", methods=["POST"])
 def telegram_webhook():
+    if WEBHOOK_SECRET:
+        token_hdr = request.headers.get("X-Telegram-Bot-Api-Secret-Token", "")
+        if not hmac.compare_digest(token_hdr, WEBHOOK_SECRET):
+            return "Forbidden", 403
     try:
-        raw = request.get_data().decode("utf-8")
+        raw = request.get_data().decode("utf-8", errors="replace")
+        print("WEBHOOK_RAW:", raw[:400], flush=True)
         update = telebot.types.Update.de_json(raw)
         bot.process_new_updates([update])
     except Exception as exc:
+        print("WEBHOOK_ERR:", repr(exc), flush=True)
         app.logger.exception("Webhook processing failed: %s", exc)
     return "OK", 200
 
