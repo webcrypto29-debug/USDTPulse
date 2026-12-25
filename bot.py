@@ -20,10 +20,6 @@ MONGO_URI = (os.environ.get("MONGO_URI") or "").strip()
 ADMIN_ID = int((os.environ.get("ADMIN_ID") or "5911965767").strip())
 WEBAPP_URL = (os.environ.get("WEBAPP_URL") or "https://usdtpulse.onrender.com").strip()
 WEBHOOK_SECRET = (os.environ.get("WEBHOOK_SECRET") or "").strip()
-DEFAULT_BANNER_URL = (
-    os.environ.get("WELCOME_BANNER_URL")
-    or "https://images.unsplash.com/photo-1621761191319-c6fb62004040?auto=format&fit=crop&w=1200&q=80"
-).strip()
 
 if not BOT_TOKEN:
     raise RuntimeError("BOT_TOKEN environment variable is missing.")
@@ -48,7 +44,6 @@ DEFAULT_SETTINGS = {
     "ref_bonus": 1.0,
     "withdraw_unlock_date": "2027-01-05",
     "required_channel": "",
-    "banner_url": DEFAULT_BANNER_URL,
     "tasks": [
         {"task_id": "tg_channel", "title": "Join Official Channel", "reward": 2.0, "url": "https://t.me/USDTPulse_bot"},
         {"task_id": "share_bot", "title": "Share with 1 Friend", "reward": 1.5, "url": "https://t.me/USDTPulse_bot"},
@@ -289,7 +284,6 @@ def send_admin_withdrawal_alert(wd_doc: dict, user_doc: dict, s: dict):
 @bot.message_handler(commands=["start"])
 @bot.message_handler(func=lambda m: bool(m.text and m.text.strip().startswith("/start")))
 def handle_start(message):
-    print("HANDLE_START:", getattr(message.from_user, "id", None), "chat=", getattr(message.chat, "id", None), flush=True)
     try:
         parts = (message.text or "").split(maxsplit=1)
         ref_id = int(parts[1]) if len(parts) > 1 and parts[1].isdigit() else None
@@ -303,36 +297,27 @@ def handle_start(message):
         title = html.escape(str(s["bot_title"]))
         sym = html.escape(str(s["token_symbol"]))
         req_channel = (s.get("required_channel") or "").strip()
-        channel_line = f"📢 <b>Channel:</b> {html.escape(req_channel)}\n" if req_channel else ""
+        channel_line = f"Channel: {html.escape(req_channel)}\n" if req_channel else ""
 
-        caption = (
-            f"<b>Welcome to {title}</b>\n\n"
-            f"🎁 <b>Joining Bonus:</b> +{s['joining_bonus']} {sym}\n"
-            f"⚡ <b>Mining Cycle:</b> Every {s['cycle_hours']}h → <b>{s['reward_per_cycle']} {sym}</b>\n"
-            f"👥 <b>Referral Bonus:</b> +{s['ref_bonus']} {sym} (after tasks)\n"
+        message_text = (
+            f"<b>{title}</b>\n\n"
+            f"Joining bonus: +{s['joining_bonus']} {sym}\n"
+            f"Cycle: {s['cycle_hours']}h ({s['reward_per_cycle']} {sym})\n"
+            f"Referral bonus: +{s['ref_bonus']} {sym}\n"
             f"{channel_line}"
-            f"💳 <b>Withdrawals:</b> Min {s['min_withdraw']} {sym} • {s['min_referrals']} refs • {html.escape(str(s['withdraw_unlock_date']))}\n\n"
-            f"Tap <b>Start Mining</b> below to open the Mini App."
+            f"Withdraw: min {s['min_withdraw']} {sym}, {s['min_referrals']} referrals, {html.escape(str(s['withdraw_unlock_date']))}\n\n"
+            f"Tap Start Mining below to open the app."
         )
 
         kb = InlineKeyboardMarkup()
         kb.add(InlineKeyboardButton("Start Mining", web_app=WebAppInfo(url=get_webapp_url())))
-
-        banner = (s.get("banner_url") or "").strip()
-        if banner.startswith("https://"):
-            try:
-                bot.send_photo(message.chat.id, banner, caption=caption, reply_markup=kb)
-                return
-            except Exception as photo_err:
-                print("SEND_PHOTO_ERR:", repr(photo_err), flush=True)
-
-        bot.send_message(message.chat.id, caption, reply_markup=kb)
+        bot.send_message(message.chat.id, message_text, reply_markup=kb)
     except Exception as exc:
         print("HANDLE_START_ERR:", repr(exc), flush=True)
         try:
             kb = InlineKeyboardMarkup()
             kb.add(InlineKeyboardButton("Start Mining", web_app=WebAppInfo(url=get_webapp_url())))
-            bot.send_message(message.chat.id, "USDT Pulse is live. Tap below to start.", reply_markup=kb)
+            bot.send_message(message.chat.id, "Tap Start Mining below to open the app.", reply_markup=kb)
         except Exception:
             pass
 
@@ -346,23 +331,22 @@ def handle_admin(message):
     pending_count = withdrawals_col.count_documents({"status": "pending"})
     text = (
         f"<b>{html.escape(str(s['bot_title']))} Admin Control</b>\n"
-        f"• Joining Bonus: <b>{s['joining_bonus']} {html.escape(str(s['token_symbol']))}</b>\n"
-        f"• Reward / Cycle: <b>{s['reward_per_cycle']} {html.escape(str(s['token_symbol']))}</b>\n"
-        f"• Cycle Duration: <b>{s['cycle_hours']} hrs</b>\n"
-        f"• Min Withdraw: <b>{s['min_withdraw']} {html.escape(str(s['token_symbol']))}</b>\n"
-        f"• Min Verified Referrals: <b>{s['min_referrals']}</b>\n"
-        f"• Ref Bonus: <b>{s['ref_bonus']} {html.escape(str(s['token_symbol']))}</b>\n"
-        f"• Required Channel: <b>{html.escape(str(s.get('required_channel') or 'None'))}</b>\n"
-        f"• Withdraw Unlock Date: <b>{html.escape(str(s['withdraw_unlock_date']))}</b>\n"
-        f"• Pending Withdrawals: <b>{pending_count}</b>\n\n"
+        f"Joining Bonus: <b>{s['joining_bonus']} {html.escape(str(s['token_symbol']))}</b>\n"
+        f"Reward / Cycle: <b>{s['reward_per_cycle']} {html.escape(str(s['token_symbol']))}</b>\n"
+        f"Cycle Duration: <b>{s['cycle_hours']} hrs</b>\n"
+        f"Min Withdraw: <b>{s['min_withdraw']} {html.escape(str(s['token_symbol']))}</b>\n"
+        f"Min Verified Referrals: <b>{s['min_referrals']}</b>\n"
+        f"Ref Bonus: <b>{s['ref_bonus']} {html.escape(str(s['token_symbol']))}</b>\n"
+        f"Required Channel: <b>{html.escape(str(s.get('required_channel') or 'None'))}</b>\n"
+        f"Withdraw Unlock Date: <b>{html.escape(str(s['withdraw_unlock_date']))}</b>\n"
+        f"Pending Withdrawals: <b>{pending_count}</b>\n\n"
         f"Commands:\n"
         f"<code>/set_reward 5</code>\n"
         f"<code>/set_cycle 2</code>\n"
         f"<code>/set_min_wd 10</code>\n"
         f"<code>/set_refs 3</code>\n"
-        f"<code>/set_channel @YourChannel</code> (or <code>none</code>)\n"
-        f"<code>/set_wd_date 2027-01-10</code> (or <code>open</code>)\n"
-        f"<code>/set_banner https://i.ibb.co/...</code>"
+        f"<code>/set_channel @YourChannel</code> or <code>none</code>\n"
+        f"<code>/set_wd_date 2027-01-10</code> or <code>open</code>"
     )
     bot.reply_to(message, text)
 
@@ -448,19 +432,6 @@ def cmd_set_wd_date(message):
     val = parts[1].strip()
     s = update_settings({"withdraw_unlock_date": val})
     bot.reply_to(message, f"Withdrawal unlock date updated to <b>{html.escape(str(s['withdraw_unlock_date']))}</b>.")
-
-
-@bot.message_handler(commands=["set_banner"])
-def cmd_set_banner(message):
-    if not is_admin(message.from_user.id):
-        return
-    parts = (message.text or "").split(maxsplit=1)
-    if len(parts) < 2 or not parts[1].strip().startswith("https://"):
-        bot.reply_to(message, "Usage: <code>/set_banner https://i.ibb.co/direct-link.png</code>")
-        return
-    url = parts[1].strip()
-    update_settings({"banner_url": url})
-    bot.reply_to(message, "Welcome banner URL updated.")
 
 
 @bot.callback_query_handler(func=lambda call: call.data.startswith(("wd_approve:", "wd_reject:")))
