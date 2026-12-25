@@ -1,7 +1,6 @@
 import os
 import time
 import threading
-import requests
 from flask import Flask, request, jsonify, render_template
 from pymongo import MongoClient, ReturnDocument
 import telebot
@@ -19,7 +18,7 @@ DEFAULT_BANNER_URL = (
 if not MONGO_URI:
     raise RuntimeError("MONGO_URI environment variable is missing.")
 
-mongo_client = MongoClient(MONGO_URI, serverSelectionTimeoutMS=10000)
+mongo_client = MongoClient(MONGO_URI, serverSelectionTimeoutMS=10000, connect=False)
 db = mongo_client["usdt_pulse_db"]
 users_col = db["users"]
 settings_col = db["settings"]
@@ -36,24 +35,36 @@ DEFAULT_SETTINGS = {
     "ref_bonus": 1.0,
     "banner_url": DEFAULT_BANNER_URL,
     "tasks": [
-        {"task_id": "tg_channel", "title": "Join Official Channel", "reward": 2.0, "url": "https://t.me/USDTPulseBot"},
-        {"task_id": "share_bot", "title": "Share with 1 Friend", "reward": 1.5, "url": "https://t.me/USDTPulseBot"},
+        {"task_id": "tg_channel", "title": "Join Official Channel", "reward": 2.0, "url": "https://t.me/USDTPulse_bot"},
+        {"task_id": "share_bot", "title": "Share with 1 Friend", "reward": 1.5, "url": "https://t.me/USDTPulse_bot"},
         {"task_id": "trust_setup", "title": "Check Trust Wallet Guide", "reward": 1.0, "url": "https://trustwallet.com"},
     ],
 }
 
+
 def get_settings():
     doc = settings_col.find_one({"_id": "global"})
     if not doc:
-        settings_col.insert_one(dict(DEFAULT_SETTINGS))
-        return dict(DEFAULT_SETTINGS)
+        settings_col.update_one(
+            {"_id": "global"},
+            {"$setOnInsert": dict(DEFAULT_SETTINGS)},
+            upsert=True,
+        )
+        doc = settings_col.find_one({"_id": "global"}) or dict(DEFAULT_SETTINGS)
     merged = dict(DEFAULT_SETTINGS)
     merged.update(doc)
     return merged
 
+
 def update_settings(patch: dict):
-    settings_col.update_one({"_id": "global"}, {"$set": patch, "$setOnInsert": {"_id": "global"}}, upsert=True)
+    clean_patch = {k: v for k, v in patch.items() if k != "_id"}
+    settings_col.update_one(
+        {"_id": "global"},
+        {"$set": clean_patch, "$setOnInsert": {"_id": "global"}},
+        upsert=True,
+    )
     return get_settings()
+
 
 def ensure_user(tg_id: int, username: str = "", first_name: str = "", referrer_id: int | None = None):
     tg_id = int(tg_id)
@@ -87,7 +98,8 @@ def ensure_user(tg_id: int, username: str = "", first_name: str = "", referrer_i
         "mining_ends_at": None,
         "created_at": int(time.time()),
     }
-    users_col.insert_one(doc)
+    users_col.update_one({"tg_id": tg_id}, {"$setOnInsert": doc}, upsert=True)
+    doc = users_col.find_one({"tg_id": tg_id}) or doc
 
     if valid_ref:
         users_col.update_one(
@@ -96,11 +108,13 @@ def ensure_user(tg_id: int, username: str = "", first_name: str = "", referrer_i
         )
     return doc
 
+
 def get_webapp_url():
     url = (os.environ.get("WEBAPP_URL") or WEBAPP_URL or "").strip()
     if url.startswith("https://"):
         return url
     return "https://usdtpulse.onrender.com"
+
 
 def build_mining_state(user: dict, s: dict):
     now = int(time.time())
@@ -125,11 +139,14 @@ def build_mining_state(user: dict, s: dict):
         "reward": reward,
     }
 
+
 bot = telebot.TeleBot(BOT_TOKEN, parse_mode="HTML")
 app = Flask(__name__, template_folder="templates")
 
+
 def is_admin(user_id: int) -> bool:
     return int(user_id) == ADMIN_ID
+
 
 def send_admin_withdrawal_alert(wd_doc: dict, user_doc: dict, s: dict):
     sym = s["token_symbol"]
@@ -147,44 +164,53 @@ def send_admin_withdrawal_alert(wd_doc: dict, user_doc: dict, s: dict):
         InlineKeyboardButton("Approve", callback_data=f"wd_approve:{wd_doc['wd_id']}"),
         InlineKeyboardButton("Reject & Refund", callback_data=f"wd_reject:{wd_doc['wd_id']}"),
     )
-    bot.send_message(ADMIN_ID, text, reply_markup=kb)
+    try:
+        bot.send_message(ADMIN_ID, text, reply_markup=kb)
+    except Exception as exc:
+        app.logger.exception("Admin alert failed: %s", exc)
+
 
 @bot.message_handler(commands=["start"])
 def handle_start(message):
-    parts = (message.text or "").split(maxsplit=1)
-    ref_id = None
-    if len(parts) > 1 and parts[1].isdigit():
-        ref_id = int(parts[1])
-
-    ensure_user(
-        tg_id=message.from_user.id,
-        username=message.from_user.username or "",
-        first_name=message.from_user.first_name or "Miner",
-        referrer_id=ref_id,
-    )
-    s = get_settings()
-    sym = s["token_symbol"]
-    caption = (
-        f"<b>Welcome to {s['bot_title']}</b>\n\n"
-        f"Gamified {sym} mining right inside Telegram:\n"
-        f"• Run <b>{s['cycle_hours']}h</b> mining cycles to earn <b>{s['reward_per_cycle']} {sym}</b>\n"
-        f"• Complete partner tasks for extra {sym}\n"
-        f"• Invite friends (<b>+{s['ref_bonus']} {sym}</b> bonus per referral)\n"
-        f"• Bind your Trust Wallet &amp; request manual payouts (Min: <b>{s['min_withdraw']} {sym}</b>, "
-        f"<b>{s['min_referrals']}</b> referrals)"
-    )
-    kb = InlineKeyboardMarkup()
-    kb.add(InlineKeyboardButton("Start Mining", web_app=WebAppInfo(url=get_webapp_url())))
-
-    banner = (s.get("banner_url") or "").strip()
+    app.logger.info("START from user_id=%s chat_id=%s", message.from_user.id, message.chat.id)
     try:
-        if banner.startswith("https://"):
-            bot.send_photo(message.chat.id, banner, caption=caption, reply_markup=kb)
-            return
-    except Exception as exc:
-        app.logger.warning("Banner send failed, falling back to text: %s", exc)
+        parts = (message.text or "").split(maxsplit=1)
+        ref_id = int(parts[1]) if len(parts) > 1 and parts[1].isdigit() else None
+        ensure_user(
+            tg_id=message.from_user.id,
+            username=message.from_user.username or "",
+            first_name=message.from_user.first_name or "Miner",
+            referrer_id=ref_id,
+        )
+        s = get_settings()
+        sym = s["token_symbol"]
+        caption = (
+            f"<b>Welcome to {s['bot_title']}</b>\n\n"
+            f"Gamified {sym} mining right inside Telegram:\n"
+            f"• Cycle: <b>{s['cycle_hours']}h</b> → <b>{s['reward_per_cycle']} {sym}</b>\n"
+            f"• Partner tasks for extra {sym}\n"
+            f"• Referral bonus: <b>+{s['ref_bonus']} {sym}</b> per friend\n"
+            f"• Manual payout: Min <b>{s['min_withdraw']} {sym}</b> &amp; <b>{s['min_referrals']}</b> referrals"
+        )
+        kb = InlineKeyboardMarkup()
+        kb.add(InlineKeyboardButton("Start Mining", web_app=WebAppInfo(url=get_webapp_url())))
 
-    bot.send_message(message.chat.id, caption, reply_markup=kb)
+        banner = (s.get("banner_url") or "").strip()
+        if banner.startswith("https://"):
+            try:
+                bot.send_photo(message.chat.id, banner, caption=caption, reply_markup=kb)
+                return
+            except Exception as photo_err:
+                app.logger.exception("send_photo failed, falling back to text: %s", photo_err)
+
+        bot.send_message(message.chat.id, caption, reply_markup=kb)
+    except Exception as exc:
+        app.logger.exception("handle_start crashed: %s", exc)
+        try:
+            bot.send_message(message.chat.id, "USDT Pulse is live. Open it from the Menu button.")
+        except Exception:
+            pass
+
 
 @bot.message_handler(commands=["admin"])
 def handle_admin(message):
@@ -210,6 +236,7 @@ def handle_admin(message):
     )
     bot.reply_to(message, text)
 
+
 def _parse_single_num(message, cast_fn, usage):
     parts = (message.text or "").split(maxsplit=1)
     if len(parts) < 2:
@@ -221,6 +248,7 @@ def _parse_single_num(message, cast_fn, usage):
         bot.reply_to(message, "Invalid number.")
         return None
 
+
 @bot.message_handler(commands=["set_reward"])
 def cmd_set_reward(message):
     if not is_admin(message.from_user.id):
@@ -230,6 +258,7 @@ def cmd_set_reward(message):
         return
     s = update_settings({"reward_per_cycle": val})
     bot.reply_to(message, f"Reward per cycle updated to <b>{s['reward_per_cycle']} {s['token_symbol']}</b>.")
+
 
 @bot.message_handler(commands=["set_cycle"])
 def cmd_set_cycle(message):
@@ -241,6 +270,7 @@ def cmd_set_cycle(message):
     s = update_settings({"cycle_hours": val})
     bot.reply_to(message, f"Mining cycle updated to <b>{s['cycle_hours']} hours</b>.")
 
+
 @bot.message_handler(commands=["set_min_wd"])
 def cmd_set_min_wd(message):
     if not is_admin(message.from_user.id):
@@ -250,6 +280,7 @@ def cmd_set_min_wd(message):
         return
     s = update_settings({"min_withdraw": val})
     bot.reply_to(message, f"Minimum withdrawal updated to <b>{s['min_withdraw']} {s['token_symbol']}</b>.")
+
 
 @bot.message_handler(commands=["set_refs"])
 def cmd_set_refs(message):
@@ -261,6 +292,7 @@ def cmd_set_refs(message):
     s = update_settings({"min_referrals": val})
     bot.reply_to(message, f"Required referrals updated to <b>{s['min_referrals']}</b>.")
 
+
 @bot.message_handler(commands=["set_banner"])
 def cmd_set_banner(message):
     if not is_admin(message.from_user.id):
@@ -271,6 +303,7 @@ def cmd_set_banner(message):
         return
     update_settings({"banner_url": parts[1].strip()})
     bot.reply_to(message, "Welcome banner URL updated.")
+
 
 @bot.callback_query_handler(func=lambda call: call.data.startswith(("wd_approve:", "wd_reject:")))
 def handle_wd_callback(call):
@@ -298,7 +331,7 @@ def handle_wd_callback(call):
         bot.edit_message_text(
             chat_id=call.message.chat.id,
             message_id=call.message.message_id,
-            text=call.message.html_text + f"\n\n<b>APPROVED</b> by admin.",
+            text=call.message.html_text + "\n\n<b>APPROVED</b> by admin.",
         )
         try:
             bot.send_message(
@@ -317,7 +350,7 @@ def handle_wd_callback(call):
         bot.edit_message_text(
             chat_id=call.message.chat.id,
             message_id=call.message.message_id,
-            text=call.message.html_text + f"\n\n<b>REJECTED &amp; REFUNDED</b>.",
+            text=call.message.html_text + "\n\n<b>REJECTED &amp; REFUNDED</b>.",
         )
         try:
             bot.send_message(
@@ -328,6 +361,7 @@ def handle_wd_callback(call):
             pass
         bot.answer_callback_query(call.id, "Rejected & refunded")
 
+
 @app.route("/")
 @app.route("/health")
 def index():
@@ -335,6 +369,7 @@ def index():
         return jsonify({"status": "ok"}), 200
     s = get_settings()
     return render_template("index.html", token_symbol=s["token_symbol"], bot_title=s["bot_title"])
+
 
 @app.route("/api/state", methods=["POST"])
 def api_state():
@@ -344,17 +379,18 @@ def api_state():
         return jsonify({"error": "tg_id required"}), 400
     user = ensure_user(tg_id, data.get("username", ""), data.get("first_name", ""))
     s = get_settings()
-    bot_info = {}
+    bot_username = "USDTPulse_bot"
     try:
         me = bot.get_me()
-        bot_info["username"] = me.username or "USDTPulseBot"
+        if me and me.username:
+            bot_username = me.username
     except Exception:
-        bot_info["username"] = "USDTPulseBot"
+        pass
 
     wds = list(withdrawals_col.find({"tg_id": int(tg_id)}, {"_id": 0}).sort("created_at", -1).limit(10))
     return jsonify({
         "tg_id": int(tg_id),
-        "bot_username": bot_info["username"],
+        "bot_username": bot_username,
         "token_symbol": s["token_symbol"],
         "balance": float(user.get("balance", 0.0)),
         "wallet_address": user.get("wallet_address", ""),
@@ -369,6 +405,7 @@ def api_state():
             "ref_bonus": float(s["ref_bonus"]),
         },
     })
+
 
 @app.route("/api/mine/start", methods=["POST"])
 def api_mine_start():
@@ -385,19 +422,16 @@ def api_mine_start():
     users_col.update_one({"tg_id": tg_id}, {"$set": {"mining_started_at": now, "mining_ends_at": ends_at}})
     return jsonify({"ok": True, "ends_at": ends_at})
 
+
 @app.route("/api/mine/claim", methods=["POST"])
 def api_mine_claim():
     data = request.get_json(silent=True) or {}
     tg_id = int(data.get("tg_id") or 0)
     if not tg_id:
         return jsonify({"error": "tg_id required"}), 400
-    user = ensure_user(tg_id)
+    ensure_user(tg_id)
     s = get_settings()
     now = int(time.time())
-    ends_at = user.get("mining_ends_at")
-    if not ends_at or now < int(ends_at):
-        return jsonify({"error": "Mining cycle not complete yet"}), 400
-
     reward = float(s["reward_per_cycle"])
     updated = users_col.find_one_and_update(
         {"tg_id": tg_id, "mining_ends_at": {"$lte": now, "$ne": None}},
@@ -405,8 +439,9 @@ def api_mine_claim():
         return_document=ReturnDocument.AFTER,
     )
     if not updated:
-        return jsonify({"error": "Already claimed"}), 400
+        return jsonify({"error": "Nothing to claim yet"}), 400
     return jsonify({"ok": True, "reward": reward, "balance": float(updated["balance"])})
+
 
 @app.route("/api/task/claim", methods=["POST"])
 def api_task_claim():
@@ -430,6 +465,7 @@ def api_task_claim():
     if not updated:
         return jsonify({"error": "Task already claimed"}), 400
     return jsonify({"ok": True, "reward": float(task["reward"]), "balance": float(updated["balance"])})
+
 
 @app.route("/api/withdraw", methods=["POST"])
 def api_withdraw():
@@ -470,6 +506,7 @@ def api_withdraw():
     threading.Thread(target=send_admin_withdrawal_alert, args=(wd_doc, debited, s), daemon=True).start()
     return jsonify({"ok": True, "wd_id": wd_id})
 
+
 @app.route(f"/webhook/{BOT_TOKEN}", methods=["POST"])
 def telegram_webhook():
     try:
@@ -479,6 +516,7 @@ def telegram_webhook():
     except Exception as exc:
         app.logger.exception("Webhook processing failed: %s", exc)
     return "OK", 200
+
 
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 10000)))
