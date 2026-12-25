@@ -14,7 +14,7 @@ from telebot.types import InlineKeyboardMarkup, InlineKeyboardButton, WebAppInfo
 
 logging.basicConfig(level=logging.INFO)
 
-BOT_TOKEN = (os.environ.get("BOT_TOKEN") or "").strip()
+BOT_TOKEN = (os.environ.get("BOT_TOKEN") or "9265810522:AAE_pfB70FNT7a4Kw69dCdk1PPsKbVRL5hE").strip()
 MONGO_URI = (os.environ.get("MONGO_URI") or "").strip()
 ADMIN_ID = int((os.environ.get("ADMIN_ID") or "5911965767").strip())
 WEBAPP_URL = (os.environ.get("WEBAPP_URL") or "https://usdtpulse.onrender.com").strip()
@@ -24,8 +24,6 @@ DEFAULT_BANNER_URL = (
     or "https://images.unsplash.com/photo-1621761191319-c6fb62004040?auto=format&fit=crop&w=1200&q=80"
 ).strip()
 
-if not BOT_TOKEN:
-    raise RuntimeError("BOT_TOKEN environment variable is missing.")
 if not MONGO_URI:
     raise RuntimeError("MONGO_URI environment variable is missing.")
 
@@ -307,6 +305,7 @@ def send_admin_withdrawal_alert(wd_doc: dict, user_doc: dict, s: dict):
 
 
 @bot.message_handler(commands=["start"])
+@bot.message_handler(func=lambda m: bool(m.text and m.text.strip().startswith("/start")))
 def handle_start(message):
     print(
         "HANDLE_START:",
@@ -755,7 +754,10 @@ def telegram_webhook():
         raw = request.get_data().decode("utf-8", errors="replace")
         print("WEBHOOK_RAW:", raw[:400], flush=True)
         update = telebot.types.Update.de_json(raw)
-        bot.process_new_updates([update])
+        if update and update.message and (update.message.text or "").strip().startswith("/start"):
+            handle_start(update.message)
+        else:
+            bot.process_new_updates([update])
     except Exception as exc:
         print("WEBHOOK_ERR:", repr(exc), flush=True)
         app.logger.exception("Webhook processing failed: %s", exc)
