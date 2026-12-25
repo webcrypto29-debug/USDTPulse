@@ -28,11 +28,13 @@ DEFAULT_SETTINGS = {
     "_id": "global",
     "bot_title": "USDT Pulse",
     "token_symbol": "USDT",
+    "joining_bonus": 10.0,
     "reward_per_cycle": 5.0,
     "cycle_hours": 2.0,
     "min_withdraw": 10.0,
     "min_referrals": 3,
     "ref_bonus": 1.0,
+    "withdraw_unlock_date": "2027-01-05",
     "banner_url": DEFAULT_BANNER_URL,
     "tasks": [
         {"task_id": "tg_channel", "title": "Join Official Channel", "reward": 2.0, "url": "https://t.me/USDTPulse_bot"},
@@ -66,6 +68,37 @@ def update_settings(patch: dict):
     return get_settings()
 
 
+def get_today_ist():
+    return time.strftime("%Y-%m-%d", time.gmtime(time.time() + 19800))
+
+
+def is_withdraw_date_open(s: dict) -> bool:
+    unlock_date = (s.get("withdraw_unlock_date") or "").strip()
+    if not unlock_date or unlock_date.lower() == "open":
+        return True
+    return get_today_ist() >= unlock_date
+
+
+def normalize_earnings(user: dict, joining_bonus: float) -> dict:
+    raw = user.get("earnings") or {}
+    has_any = any(k in raw for k in ("joining", "mining", "tasks", "referrals"))
+    if not has_any:
+        bal = float(user.get("balance", 0.0))
+        join_val = min(bal, float(joining_bonus))
+        return {
+            "joining": join_val,
+            "mining": 0.0,
+            "tasks": 0.0,
+            "referrals": 0.0,
+        }
+    return {
+        "joining": float(raw.get("joining", 0.0)),
+        "mining": float(raw.get("mining", 0.0)),
+        "tasks": float(raw.get("tasks", 0.0)),
+        "referrals": float(raw.get("referrals", 0.0)),
+    }
+
+
 def ensure_user(tg_id: int, username: str = "", first_name: str = "", referrer_id: int | None = None):
     tg_id = int(tg_id)
     existing = users_col.find_one({"tg_id": tg_id})
@@ -81,6 +114,9 @@ def ensure_user(tg_id: int, username: str = "", first_name: str = "", referrer_i
         return existing
 
     s = get_settings()
+    joining_bonus = float(s.get("joining_bonus", 10.0))
+    ref_bonus = float(s.get("ref_bonus", 1.0))
+
     valid_ref = None
     if referrer_id and int(referrer_id) != tg_id and users_col.find_one({"tg_id": int(referrer_id)}):
         valid_ref = int(referrer_id)
@@ -89,7 +125,13 @@ def ensure_user(tg_id: int, username: str = "", first_name: str = "", referrer_i
         "tg_id": tg_id,
         "username": username or "",
         "first_name": first_name or "Miner",
-        "balance": 0.0,
+        "balance": joining_bonus,
+        "earnings": {
+            "joining": joining_bonus,
+            "mining": 0.0,
+            "tasks": 0.0,
+            "referrals": 0.0,
+        },
         "wallet_address": "",
         "referrer_id": valid_ref,
         "referrals_count": 0,
@@ -104,7 +146,13 @@ def ensure_user(tg_id: int, username: str = "", first_name: str = "", referrer_i
     if valid_ref:
         users_col.update_one(
             {"tg_id": valid_ref},
-            {"$inc": {"referrals_count": 1, "balance": float(s["ref_bonus"])}},
+            {
+                "$inc": {
+                    "referrals_count": 1,
+                    "balance": ref_bonus,
+                    "earnings.referrals": ref_bonus,
+                }
+            },
         )
     return doc
 
@@ -186,11 +234,11 @@ def handle_start(message):
         sym = s["token_symbol"]
         caption = (
             f"<b>Welcome to {s['bot_title']}</b>\n\n"
-            f"Gamified {sym} mining right inside Telegram:\n"
+            f"• Joining Bonus: <b>+{s['joining_bonus']} {sym}</b>\n"
             f"• Cycle: <b>{s['cycle_hours']}h</b> → <b>{s['reward_per_cycle']} {sym}</b>\n"
-            f"• Partner tasks for extra {sym}\n"
             f"• Referral bonus: <b>+{s['ref_bonus']} {sym}</b> per friend\n"
-            f"• Manual payout: Min <b>{s['min_withdraw']} {sym}</b> &amp; <b>{s['min_referrals']}</b> referrals"
+            f"• Manual payout: Min <b>{s['min_withdraw']} {sym}</b>, <b>{s['min_referrals']}</b> referrals, "
+            f"unlocks <b>{s['withdraw_unlock_date']}</b>"
         )
         kb = InlineKeyboardMarkup()
         kb.add(InlineKeyboardButton("Start Mining", web_app=WebAppInfo(url=get_webapp_url())))
@@ -221,17 +269,20 @@ def handle_admin(message):
     pending_count = withdrawals_col.count_documents({"status": "pending"})
     text = (
         f"<b>{s['bot_title']} Admin Control</b>\n"
+        f"• Joining Bonus: <b>{s['joining_bonus']} {s['token_symbol']}</b>\n"
         f"• Reward / Cycle: <b>{s['reward_per_cycle']} {s['token_symbol']}</b>\n"
         f"• Cycle Duration: <b>{s['cycle_hours']} hrs</b>\n"
         f"• Min Withdraw: <b>{s['min_withdraw']} {s['token_symbol']}</b>\n"
         f"• Min Referrals: <b>{s['min_referrals']}</b>\n"
         f"• Ref Bonus: <b>{s['ref_bonus']} {s['token_symbol']}</b>\n"
+        f"• Withdraw Unlock Date: <b>{s['withdraw_unlock_date']}</b>\n"
         f"• Pending Withdrawals: <b>{pending_count}</b>\n\n"
         f"Commands:\n"
         f"<code>/set_reward 5</code>\n"
         f"<code>/set_cycle 2</code>\n"
         f"<code>/set_min_wd 10</code>\n"
         f"<code>/set_refs 3</code>\n"
+        f"<code>/set_wd_date 2027-01-10</code> (या <code>open</code>)\n"
         f"<code>/set_banner https://...</code>"
     )
     bot.reply_to(message, text)
@@ -291,6 +342,19 @@ def cmd_set_refs(message):
         return
     s = update_settings({"min_referrals": val})
     bot.reply_to(message, f"Required referrals updated to <b>{s['min_referrals']}</b>.")
+
+
+@bot.message_handler(commands=["set_wd_date"])
+def cmd_set_wd_date(message):
+    if not is_admin(message.from_user.id):
+        return
+    parts = (message.text or "").split(maxsplit=1)
+    if len(parts) < 2:
+        bot.reply_to(message, "Usage: <code>/set_wd_date 2027-01-10</code> या <code>/set_wd_date open</code>")
+        return
+    val = parts[1].strip()
+    s = update_settings({"withdraw_unlock_date": val})
+    bot.reply_to(message, f"Withdrawal unlock date updated to <b>{s['withdraw_unlock_date']}</b>.")
 
 
 @bot.message_handler(commands=["set_banner"])
@@ -377,8 +441,10 @@ def api_state():
     tg_id = data.get("tg_id")
     if not tg_id:
         return jsonify({"error": "tg_id required"}), 400
+    tg_id = int(tg_id)
     user = ensure_user(tg_id, data.get("username", ""), data.get("first_name", ""))
     s = get_settings()
+
     bot_username = "USDTPulse_bot"
     try:
         me = bot.get_me()
@@ -387,22 +453,45 @@ def api_state():
     except Exception:
         pass
 
-    wds = list(withdrawals_col.find({"tg_id": int(tg_id)}, {"_id": 0}).sort("created_at", -1).limit(10))
+    friends_cursor = users_col.find(
+        {"referrer_id": tg_id},
+        {"_id": 0, "first_name": 1, "username": 1, "completed_tasks": 1},
+    ).limit(25)
+    invited_friends = [
+        {
+            "first_name": f.get("first_name", "Miner"),
+            "username": f.get("username", ""),
+            "completed_tasks_count": len(f.get("completed_tasks") or []),
+        }
+        for f in friends_cursor
+    ]
+
+    refs_count = int(user.get("referrals_count", 0))
+    min_refs = int(s.get("min_referrals", 3))
+    date_open = is_withdraw_date_open(s)
+    withdraw_unlocked = date_open and (refs_count >= min_refs)
+
+    wds = list(withdrawals_col.find({"tg_id": tg_id}, {"_id": 0}).sort("created_at", -1).limit(10))
     return jsonify({
-        "tg_id": int(tg_id),
+        "tg_id": tg_id,
         "bot_username": bot_username,
         "token_symbol": s["token_symbol"],
         "balance": float(user.get("balance", 0.0)),
+        "earnings": normalize_earnings(user, float(s.get("joining_bonus", 10.0))),
         "wallet_address": user.get("wallet_address", ""),
-        "referrals_count": int(user.get("referrals_count", 0)),
+        "referrals_count": refs_count,
+        "invited_friends": invited_friends,
         "completed_tasks": user.get("completed_tasks", []),
         "tasks": s.get("tasks", []),
         "mining": build_mining_state(user, s),
         "withdrawals": wds,
+        "withdraw_unlocked": withdraw_unlocked,
         "rules": {
+            "joining_bonus": float(s.get("joining_bonus", 10.0)),
             "min_withdraw": float(s["min_withdraw"]),
-            "min_referrals": int(s["min_referrals"]),
+            "min_referrals": min_refs,
             "ref_bonus": float(s["ref_bonus"]),
+            "withdraw_unlock_date": (s.get("withdraw_unlock_date") or "").strip(),
         },
     })
 
@@ -435,7 +524,10 @@ def api_mine_claim():
     reward = float(s["reward_per_cycle"])
     updated = users_col.find_one_and_update(
         {"tg_id": tg_id, "mining_ends_at": {"$lte": now, "$ne": None}},
-        {"$inc": {"balance": reward}, "$set": {"mining_started_at": None, "mining_ends_at": None}},
+        {
+            "$inc": {"balance": reward, "earnings.mining": reward},
+            "$set": {"mining_started_at": None, "mining_ends_at": None},
+        },
         return_document=ReturnDocument.AFTER,
     )
     if not updated:
@@ -457,14 +549,15 @@ def api_task_claim():
         return jsonify({"error": "Task not found"}), 404
 
     ensure_user(tg_id)
+    reward = float(task["reward"])
     updated = users_col.find_one_and_update(
         {"tg_id": tg_id, "completed_tasks": {"$ne": task_id}},
-        {"$addToSet": {"completed_tasks": task_id}, "$inc": {"balance": float(task["reward"])}},
+        {"$addToSet": {"completed_tasks": task_id}, "$inc": {"balance": reward, "earnings.tasks": reward}},
         return_document=ReturnDocument.AFTER,
     )
     if not updated:
         return jsonify({"error": "Task already claimed"}), 400
-    return jsonify({"ok": True, "reward": float(task["reward"]), "balance": float(updated["balance"])})
+    return jsonify({"ok": True, "reward": reward, "balance": float(updated["balance"])})
 
 
 @app.route("/api/withdraw", methods=["POST"])
@@ -480,6 +573,8 @@ def api_withdraw():
     user = ensure_user(tg_id)
     s = get_settings()
 
+    if not is_withdraw_date_open(s):
+        return jsonify({"error": f"Withdrawals open on {s.get('withdraw_unlock_date')}"}), 400
     if amount < float(s["min_withdraw"]):
         return jsonify({"error": f"Minimum withdrawal is {s['min_withdraw']} {s['token_symbol']}"}), 400
     if int(user.get("referrals_count", 0)) < int(s["min_referrals"]):
