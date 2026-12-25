@@ -3,6 +3,7 @@ import time
 import math
 import json
 import hmac
+import html
 import hashlib
 import logging
 import threading
@@ -14,7 +15,7 @@ from telebot.types import InlineKeyboardMarkup, InlineKeyboardButton, WebAppInfo
 
 logging.basicConfig(level=logging.INFO)
 
-BOT_TOKEN = (os.environ.get("BOT_TOKEN") or "9265810522:AAE_pfB70FNT7a4Kw69dCdk1PPsKbVRL5hE").strip()
+BOT_TOKEN = (os.environ.get("BOT_TOKEN") or "").strip()
 MONGO_URI = (os.environ.get("MONGO_URI") or "").strip()
 ADMIN_ID = int((os.environ.get("ADMIN_ID") or "5911965767").strip())
 WEBAPP_URL = (os.environ.get("WEBAPP_URL") or "https://usdtpulse.onrender.com").strip()
@@ -24,10 +25,12 @@ DEFAULT_BANNER_URL = (
     or "https://images.unsplash.com/photo-1621761191319-c6fb62004040?auto=format&fit=crop&w=1200&q=80"
 ).strip()
 
+if not BOT_TOKEN:
+    raise RuntimeError("BOT_TOKEN environment variable is missing.")
 if not MONGO_URI:
     raise RuntimeError("MONGO_URI environment variable is missing.")
 
-mongo_client = MongoClient(MONGO_URI, serverSelectionTimeoutMS=10000, connect=False)
+mongo_client = MongoClient(MONGO_URI, serverSelectionTimeoutMS=8000, connect=False)
 db = mongo_client["usdt_pulse_db"]
 users_col = db["users"]
 settings_col = db["settings"]
@@ -55,17 +58,21 @@ DEFAULT_SETTINGS = {
 
 
 def get_settings():
-    doc = settings_col.find_one({"_id": "global"})
-    if not doc:
-        settings_col.update_one(
-            {"_id": "global"},
-            {"$setOnInsert": dict(DEFAULT_SETTINGS)},
-            upsert=True,
-        )
-        doc = settings_col.find_one({"_id": "global"}) or dict(DEFAULT_SETTINGS)
-    merged = dict(DEFAULT_SETTINGS)
-    merged.update(doc)
-    return merged
+    try:
+        doc = settings_col.find_one({"_id": "global"})
+        if not doc:
+            settings_col.update_one(
+                {"_id": "global"},
+                {"$setOnInsert": dict(DEFAULT_SETTINGS)},
+                upsert=True,
+            )
+            doc = settings_col.find_one({"_id": "global"}) or dict(DEFAULT_SETTINGS)
+        merged = dict(DEFAULT_SETTINGS)
+        merged.update(doc)
+        return merged
+    except Exception as exc:
+        print("SETTINGS_ERR:", repr(exc), flush=True)
+        return dict(DEFAULT_SETTINGS)
 
 
 def update_settings(patch: dict):
@@ -170,47 +177,51 @@ def normalize_earnings(user: dict, joining_bonus: float) -> dict:
 
 def ensure_user(tg_id: int, username: str = "", first_name: str = "", referrer_id: int | None = None):
     tg_id = int(tg_id)
-    existing = users_col.find_one({"tg_id": tg_id})
-    if existing:
-        updates = {}
-        if username and existing.get("username") != username:
-            updates["username"] = username
-        if first_name and existing.get("first_name") != first_name:
-            updates["first_name"] = first_name
-        if updates:
-            users_col.update_one({"tg_id": tg_id}, {"$set": updates})
-            existing.update(updates)
-        return existing
+    try:
+        existing = users_col.find_one({"tg_id": tg_id})
+        if existing:
+            updates = {}
+            if username and existing.get("username") != username:
+                updates["username"] = username
+            if first_name and existing.get("first_name") != first_name:
+                updates["first_name"] = first_name
+            if updates:
+                users_col.update_one({"tg_id": tg_id}, {"$set": updates})
+                existing.update(updates)
+            return existing
 
-    s = get_settings()
-    joining_bonus = float(s.get("joining_bonus", 10.0))
+        s = get_settings()
+        joining_bonus = float(s.get("joining_bonus", 10.0))
 
-    valid_ref = None
-    if referrer_id and int(referrer_id) != tg_id and users_col.find_one({"tg_id": int(referrer_id)}):
-        valid_ref = int(referrer_id)
+        valid_ref = None
+        if referrer_id and int(referrer_id) != tg_id and users_col.find_one({"tg_id": int(referrer_id)}):
+            valid_ref = int(referrer_id)
 
-    doc = {
-        "tg_id": tg_id,
-        "username": username or "",
-        "first_name": first_name or "Miner",
-        "balance": joining_bonus,
-        "earnings": {
-            "joining": joining_bonus,
-            "mining": 0.0,
-            "tasks": 0.0,
-            "referrals": 0.0,
-        },
-        "wallet_address": "",
-        "referrer_id": valid_ref,
-        "referral_qualified": False,
-        "referrals_count": 0,
-        "completed_tasks": [],
-        "mining_started_at": None,
-        "mining_ends_at": None,
-        "created_at": int(time.time()),
-    }
-    users_col.update_one({"tg_id": tg_id}, {"$setOnInsert": doc}, upsert=True)
-    return users_col.find_one({"tg_id": tg_id}) or doc
+        doc = {
+            "tg_id": tg_id,
+            "username": username or "",
+            "first_name": first_name or "Miner",
+            "balance": joining_bonus,
+            "earnings": {
+                "joining": joining_bonus,
+                "mining": 0.0,
+                "tasks": 0.0,
+                "referrals": 0.0,
+            },
+            "wallet_address": "",
+            "referrer_id": valid_ref,
+            "referral_qualified": False,
+            "referrals_count": 0,
+            "completed_tasks": [],
+            "mining_started_at": None,
+            "mining_ends_at": None,
+            "created_at": int(time.time()),
+        }
+        users_col.update_one({"tg_id": tg_id}, {"$setOnInsert": doc}, upsert=True)
+        return users_col.find_one({"tg_id": tg_id}) or doc
+    except Exception as exc:
+        print("ENSURE_USER_ERR:", repr(exc), flush=True)
+        return {"tg_id": tg_id, "username": username, "first_name": first_name or "Miner", "balance": 0.0}
 
 
 def get_webapp_url():
@@ -244,34 +255,6 @@ def build_mining_state(user: dict, s: dict):
     }
 
 
-def verify_telegram_webapp_init_data(init_data: str, bot_token: str, max_age_sec: int = 86400) -> dict | None:
-    if not init_data:
-        return None
-    pairs = dict(parse_qsl(init_data, keep_blank_values=True))
-    received_hash = pairs.pop("hash", None)
-    if not received_hash:
-        return None
-
-    auth_date = int(pairs.get("auth_date", "0") or 0)
-    if auth_date and (int(time.time()) - auth_date) > max_age_sec:
-        return None
-
-    data_check_string = "\n".join(f"{k}={v}" for k, v in sorted(pairs.items()))
-    secret_key = hmac.new(b"WebAppData", bot_token.encode("utf-8"), hashlib.sha256).digest()
-    computed_hash = hmac.new(secret_key, data_check_string.encode("utf-8"), hashlib.sha256).hexdigest()
-
-    if not hmac.compare_digest(computed_hash, received_hash):
-        return None
-
-    user_raw = pairs.get("user")
-    if not user_raw:
-        return None
-    try:
-        return json.loads(user_raw)
-    except Exception:
-        return None
-
-
 bot = telebot.TeleBot(BOT_TOKEN, parse_mode="HTML")
 app = Flask(__name__, template_folder="templates")
 app.logger.setLevel(logging.INFO)
@@ -282,15 +265,15 @@ def is_admin(user_id: int) -> bool:
 
 
 def send_admin_withdrawal_alert(wd_doc: dict, user_doc: dict, s: dict):
-    sym = s["token_symbol"]
-    uname = f"@{user_doc.get('username')}" if user_doc.get("username") else "N/A"
+    sym = html.escape(str(s["token_symbol"]))
+    uname = f"@{html.escape(user_doc['username'])}" if user_doc.get("username") else "N/A"
     text = (
         f"<b>New Manual Withdrawal Request</b>\n"
-        f"ID: <code>{wd_doc['wd_id']}</code>\n"
-        f"User: {user_doc.get('first_name', 'User')} ({uname}) — <code>{user_doc['tg_id']}</code>\n"
+        f"ID: <code>{html.escape(str(wd_doc['wd_id']))}</code>\n"
+        f"User: {html.escape(str(user_doc.get('first_name', 'User')))} ({uname}) — <code>{user_doc['tg_id']}</code>\n"
         f"Verified Referrals: {user_doc.get('referrals_count', 0)}/{s['min_referrals']}\n"
-        f"Amount: <b>{wd_doc['amount']:.4f} {sym}</b>\n"
-        f"Trust Wallet: <code>{wd_doc['wallet_address']}</code>"
+        f"Amount: <b>{float(wd_doc['amount']):.4f} {sym}</b>\n"
+        f"Trust Wallet: <code>{html.escape(str(wd_doc['wallet_address']))}</code>"
     )
     kb = InlineKeyboardMarkup()
     kb.row(
@@ -301,21 +284,12 @@ def send_admin_withdrawal_alert(wd_doc: dict, user_doc: dict, s: dict):
         bot.send_message(ADMIN_ID, text, reply_markup=kb)
     except Exception as exc:
         print("ADMIN_ALERT_ERR:", repr(exc), flush=True)
-        app.logger.exception("Admin alert failed: %s", exc)
 
 
 @bot.message_handler(commands=["start"])
 @bot.message_handler(func=lambda m: bool(m.text and m.text.strip().startswith("/start")))
 def handle_start(message):
-    print(
-        "HANDLE_START:",
-        getattr(message.from_user, "id", None),
-        "chat=",
-        getattr(message.chat, "id", None),
-        "text=",
-        repr(message.text),
-        flush=True,
-    )
+    print("HANDLE_START:", getattr(message.from_user, "id", None), "chat=", getattr(message.chat, "id", None), flush=True)
     try:
         parts = (message.text or "").split(maxsplit=1)
         ref_id = int(parts[1]) if len(parts) > 1 and parts[1].isdigit() else None
@@ -326,18 +300,21 @@ def handle_start(message):
             referrer_id=ref_id,
         )
         s = get_settings()
-        sym = s["token_symbol"]
+        title = html.escape(str(s["bot_title"]))
+        sym = html.escape(str(s["token_symbol"]))
         req_channel = (s.get("required_channel") or "").strip()
-        channel_line = f"• Mandatory Channel: <b>{req_channel}</b>\n" if req_channel else ""
+        channel_line = f"📢 <b>Channel:</b> {html.escape(req_channel)}\n" if req_channel else ""
+
         caption = (
-            f"<b>Welcome to {s['bot_title']}</b>\n\n"
-            f"• Joining Bonus: <b>+{s['joining_bonus']} {sym}</b>\n"
-            f"• Cycle: <b>{s['cycle_hours']}h</b> → <b>{s['reward_per_cycle']} {sym}</b>\n"
-            f"• Verified Referral Bonus: <b>+{s['ref_bonus']} {sym}</b> (counted only after 100% tasks)\n"
+            f"<b>Welcome to {title}</b>\n\n"
+            f"🎁 <b>Joining Bonus:</b> +{s['joining_bonus']} {sym}\n"
+            f"⚡ <b>Mining Cycle:</b> Every {s['cycle_hours']}h → <b>{s['reward_per_cycle']} {sym}</b>\n"
+            f"👥 <b>Referral Bonus:</b> +{s['ref_bonus']} {sym} (after tasks)\n"
             f"{channel_line}"
-            f"• Manual payout: Min <b>{s['min_withdraw']} {sym}</b>, <b>{s['min_referrals']}</b> verified referrals, "
-            f"unlocks <b>{s['withdraw_unlock_date']}</b>"
+            f"💳 <b>Withdrawals:</b> Min {s['min_withdraw']} {sym} • {s['min_referrals']} refs • {html.escape(str(s['withdraw_unlock_date']))}\n\n"
+            f"Tap <b>Start Mining</b> below to open the Mini App."
         )
+
         kb = InlineKeyboardMarkup()
         kb.add(InlineKeyboardButton("Start Mining", web_app=WebAppInfo(url=get_webapp_url())))
 
@@ -348,14 +325,14 @@ def handle_start(message):
                 return
             except Exception as photo_err:
                 print("SEND_PHOTO_ERR:", repr(photo_err), flush=True)
-                app.logger.exception("send_photo failed, falling back to text: %s", photo_err)
 
         bot.send_message(message.chat.id, caption, reply_markup=kb)
     except Exception as exc:
         print("HANDLE_START_ERR:", repr(exc), flush=True)
-        app.logger.exception("handle_start crashed: %s", exc)
         try:
-            bot.send_message(message.chat.id, "USDT Pulse is live. Open it from the Menu button.")
+            kb = InlineKeyboardMarkup()
+            kb.add(InlineKeyboardButton("Start Mining", web_app=WebAppInfo(url=get_webapp_url())))
+            bot.send_message(message.chat.id, "USDT Pulse is live. Tap below to start.", reply_markup=kb)
         except Exception:
             pass
 
@@ -368,24 +345,24 @@ def handle_admin(message):
     s = get_settings()
     pending_count = withdrawals_col.count_documents({"status": "pending"})
     text = (
-        f"<b>{s['bot_title']} Admin Control</b>\n"
-        f"• Joining Bonus: <b>{s['joining_bonus']} {s['token_symbol']}</b>\n"
-        f"• Reward / Cycle: <b>{s['reward_per_cycle']} {s['token_symbol']}</b>\n"
+        f"<b>{html.escape(str(s['bot_title']))} Admin Control</b>\n"
+        f"• Joining Bonus: <b>{s['joining_bonus']} {html.escape(str(s['token_symbol']))}</b>\n"
+        f"• Reward / Cycle: <b>{s['reward_per_cycle']} {html.escape(str(s['token_symbol']))}</b>\n"
         f"• Cycle Duration: <b>{s['cycle_hours']} hrs</b>\n"
-        f"• Min Withdraw: <b>{s['min_withdraw']} {s['token_symbol']}</b>\n"
+        f"• Min Withdraw: <b>{s['min_withdraw']} {html.escape(str(s['token_symbol']))}</b>\n"
         f"• Min Verified Referrals: <b>{s['min_referrals']}</b>\n"
-        f"• Ref Bonus: <b>{s['ref_bonus']} {s['token_symbol']}</b>\n"
-        f"• Required Channel: <b>{s.get('required_channel') or 'None'}</b>\n"
-        f"• Withdraw Unlock Date: <b>{s['withdraw_unlock_date']}</b>\n"
+        f"• Ref Bonus: <b>{s['ref_bonus']} {html.escape(str(s['token_symbol']))}</b>\n"
+        f"• Required Channel: <b>{html.escape(str(s.get('required_channel') or 'None'))}</b>\n"
+        f"• Withdraw Unlock Date: <b>{html.escape(str(s['withdraw_unlock_date']))}</b>\n"
         f"• Pending Withdrawals: <b>{pending_count}</b>\n\n"
         f"Commands:\n"
         f"<code>/set_reward 5</code>\n"
         f"<code>/set_cycle 2</code>\n"
         f"<code>/set_min_wd 10</code>\n"
         f"<code>/set_refs 3</code>\n"
-        f"<code>/set_channel @YourChannel</code> (या <code>none</code>)\n"
-        f"<code>/set_wd_date 2027-01-10</code> (या <code>open</code>)\n"
-        f"<code>/set_banner https://...</code>"
+        f"<code>/set_channel @YourChannel</code> (or <code>none</code>)\n"
+        f"<code>/set_wd_date 2027-01-10</code> (or <code>open</code>)\n"
+        f"<code>/set_banner https://i.ibb.co/...</code>"
     )
     bot.reply_to(message, text)
 
@@ -410,7 +387,7 @@ def cmd_set_reward(message):
     if val is None or val <= 0:
         return
     s = update_settings({"reward_per_cycle": val})
-    bot.reply_to(message, f"Reward per cycle updated to <b>{s['reward_per_cycle']} {s['token_symbol']}</b>.")
+    bot.reply_to(message, f"Reward per cycle updated to <b>{s['reward_per_cycle']} {html.escape(str(s['token_symbol']))}</b>.")
 
 
 @bot.message_handler(commands=["set_cycle"])
@@ -432,7 +409,7 @@ def cmd_set_min_wd(message):
     if val is None or val <= 0:
         return
     s = update_settings({"min_withdraw": val})
-    bot.reply_to(message, f"Minimum withdrawal updated to <b>{s['min_withdraw']} {s['token_symbol']}</b>.")
+    bot.reply_to(message, f"Minimum withdrawal updated to <b>{s['min_withdraw']} {html.escape(str(s['token_symbol']))}</b>.")
 
 
 @bot.message_handler(commands=["set_refs"])
@@ -452,12 +429,12 @@ def cmd_set_channel(message):
         return
     parts = (message.text or "").split(maxsplit=1)
     if len(parts) < 2:
-        bot.reply_to(message, "Usage: <code>/set_channel @ChannelUsername</code> या <code>/set_channel none</code>")
+        bot.reply_to(message, "Usage: <code>/set_channel @ChannelUsername</code> or <code>/set_channel none</code>")
         return
     val = parts[1].strip()
     channel = "" if val.lower() in ("none", "off", "-") else val
     update_settings({"required_channel": channel})
-    bot.reply_to(message, f"Required channel updated to <b>{channel or 'None'}</b>.")
+    bot.reply_to(message, f"Required channel updated to <b>{html.escape(channel or 'None')}</b>.")
 
 
 @bot.message_handler(commands=["set_wd_date"])
@@ -466,11 +443,11 @@ def cmd_set_wd_date(message):
         return
     parts = (message.text or "").split(maxsplit=1)
     if len(parts) < 2:
-        bot.reply_to(message, "Usage: <code>/set_wd_date 2027-01-10</code> या <code>/set_wd_date open</code>")
+        bot.reply_to(message, "Usage: <code>/set_wd_date 2027-01-10</code> or <code>/set_wd_date open</code>")
         return
     val = parts[1].strip()
     s = update_settings({"withdraw_unlock_date": val})
-    bot.reply_to(message, f"Withdrawal unlock date updated to <b>{s['withdraw_unlock_date']}</b>.")
+    bot.reply_to(message, f"Withdrawal unlock date updated to <b>{html.escape(str(s['withdraw_unlock_date']))}</b>.")
 
 
 @bot.message_handler(commands=["set_banner"])
@@ -479,9 +456,10 @@ def cmd_set_banner(message):
         return
     parts = (message.text or "").split(maxsplit=1)
     if len(parts) < 2 or not parts[1].strip().startswith("https://"):
-        bot.reply_to(message, "Usage: <code>/set_banner https://direct-image-url</code>")
+        bot.reply_to(message, "Usage: <code>/set_banner https://i.ibb.co/direct-link.png</code>")
         return
-    update_settings({"banner_url": parts[1].strip()})
+    url = parts[1].strip()
+    update_settings({"banner_url": url})
     bot.reply_to(message, "Welcome banner URL updated.")
 
 
@@ -501,7 +479,7 @@ def handle_wd_callback(call):
         return
 
     s = get_settings()
-    sym = s["token_symbol"]
+    sym = html.escape(str(s["token_symbol"]))
 
     if action == "wd_approve":
         withdrawals_col.update_one(
@@ -516,7 +494,7 @@ def handle_wd_callback(call):
         try:
             bot.send_message(
                 wd["tg_id"],
-                f"Your withdrawal of <b>{wd['amount']:.4f} {sym}</b> to <code>{wd['wallet_address']}</code> has been <b>APPROVED</b>.",
+                f"Your withdrawal of <b>{float(wd['amount']):.4f} {sym}</b> to <code>{html.escape(str(wd['wallet_address']))}</code> has been <b>APPROVED</b>.",
             )
         except Exception:
             pass
@@ -535,7 +513,7 @@ def handle_wd_callback(call):
         try:
             bot.send_message(
                 wd["tg_id"],
-                f"Your withdrawal of <b>{wd['amount']:.4f} {sym}</b> was <b>REJECTED</b> and refunded to your balance.",
+                f"Your withdrawal of <b>{float(wd['amount']):.4f} {sym}</b> was <b>REJECTED</b> and refunded to your balance.",
             )
         except Exception:
             pass
@@ -752,15 +730,15 @@ def telegram_webhook():
             return "Forbidden", 403
     try:
         raw = request.get_data().decode("utf-8", errors="replace")
-        print("WEBHOOK_RAW:", raw[:400], flush=True)
         update = telebot.types.Update.de_json(raw)
-        if update and update.message and (update.message.text or "").strip().startswith("/start"):
+        if not update:
+            return "OK", 200
+        if update.message and (update.message.text or "").strip().startswith("/start"):
             handle_start(update.message)
         else:
             bot.process_new_updates([update])
     except Exception as exc:
         print("WEBHOOK_ERR:", repr(exc), flush=True)
-        app.logger.exception("Webhook processing failed: %s", exc)
     return "OK", 200
 
 
