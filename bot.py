@@ -312,17 +312,11 @@ def handle_start(message):
         s = get_settings()
         title = html.escape(str(s["bot_title"]))
         sym = html.escape(str(s["token_symbol"]))
-        req_channel = normalize_channel_handle(s.get("required_channel") or "")
-        channel_line = f"Channel: {html.escape(req_channel)}\n" if req_channel else ""
 
         message_text = (
-            f"<b>{title}</b>\n\n"
-            f"Joining bonus: +{s['joining_bonus']} {sym}\n"
-            f"Cycle: {s['cycle_hours']}h ({s['reward_per_cycle']} {sym})\n"
-            f"Referral bonus: +{s['ref_bonus']} {sym}\n"
-            f"{channel_line}"
-            f"Withdraw: min {s['min_withdraw']} {sym}, {s['min_referrals']} referrals, {html.escape(str(s['withdraw_unlock_date']))}\n\n"
-            f"Tap Start Mining below to open the app."
+            f"Hi! 👋 I’m <b>{title}</b>.\n\n"
+            f"I’ll track your {sym} cycles while you complete tasks and invite friends. "
+            f"Tap Start Mining below to open the app and collect rewards!"
         )
 
         kb = InlineKeyboardMarkup()
