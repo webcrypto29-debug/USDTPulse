@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>{{ bot_title }}</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <script src="//libtl.com/sdk.js" data-zone="12568989" data-sdk="show_12568989"></script>
   {% if adsgram_block_id %}
   <script src="https://sad.adsgram.ai/js/sad.min.js"></script>
   {% endif %}
@@ -174,7 +175,7 @@
         <button class="btn" id="mineBtn" onclick="onMineClick()">Start Mining</button>
         <p id="subMsg" style="font-size:12px;color:var(--muted);margin:10px 0 0;"></p>
         <div class="ad-slot" id="monetagSlot">
-          Sponsored Mining Node • Zone: <b id="monetagZoneText">{{ monetag_zone_id or "Configure MONETAG_ZONE_ID" }}</b>
+          Sponsored Mining Node • Zone: <b id="monetagZoneText">{{ monetag_zone_id or "12568989" }}</b>
         </div>
         <div class="mine-gate" id="mineChannelGate">
           <div style="font-size:14px;font-weight:800;color:var(--gold);margin-bottom:6px;">Channel Join Required</div>
@@ -393,7 +394,7 @@
       document.getElementById("welcomeText").textContent = `New miners get +${Number(rules.joining_bonus || 10).toFixed(2)} ${state.token_symbol} joining credit`;
       document.getElementById("rewardVal").textContent = `${Number(state.mining.reward).toFixed(2)} ${state.token_symbol}`;
       document.getElementById("walletInput").value = state.wallet_address || "";
-      document.getElementById("monetagZoneText").textContent = state.monetag_zone_id || "Configure MONETAG_ZONE_ID";
+      document.getElementById("monetagZoneText").textContent = state.monetag_zone_id || "12568989";
 
       document.getElementById("refCoins").textContent = `${Number(bk.referrals || 0).toFixed(2)} ${state.token_symbol}`;
       document.getElementById("refCount").textContent = state.referrals_count;
@@ -457,6 +458,15 @@
         : `<div style="font-size:12px;color:var(--muted);text-align:center;padding:8px;">No withdrawal requests yet.</div>`;
     }
 
+    async function triggerMonetagMiningAd() {
+      if (typeof window.show_12568989 !== "function") return;
+      try {
+        await window.show_12568989();
+      } catch (e) {
+        // Ignore ad error so mining flow still proceeds
+      }
+    }
+
     async function watchAdsGram() {
       const btn = document.getElementById("watchAdBtn");
       btn.disabled = true;
@@ -508,6 +518,7 @@
       document.getElementById("subMsg").textContent = "";
       if (btn.dataset.mode === "start") {
         if (state?.channel_verified !== true) { enforceEntryGate(); openMineGate(state?.rules?.required_channel); return; }
+        await triggerMonetagMiningAd();
         await startMiningRequest();
       } else if (btn.dataset.mode === "claim") {
         const res = await fetch("/api/mine/claim", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tg_id: user.id }) });
