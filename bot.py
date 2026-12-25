@@ -35,6 +35,7 @@ DEFAULT_SETTINGS = {
     "min_referrals": 3,
     "ref_bonus": 1.0,
     "withdraw_unlock_date": "2027-01-05",
+    "required_channel": "",
     "banner_url": DEFAULT_BANNER_URL,
     "tasks": [
         {"task_id": "tg_channel", "title": "Join Official Channel", "reward": 2.0, "url": "https://t.me/USDTPulse_bot"},
@@ -79,14 +80,72 @@ def is_withdraw_date_open(s: dict) -> bool:
     return get_today_ist() >= unlock_date
 
 
+def get_required_task_ids(s: dict) -> set[str]:
+    return {str(t["task_id"]) for t in (s.get("tasks") or []) if t.get("task_id")}
+
+
+def is_user_channel_verified(tg_id: int, s: dict) -> bool:
+    channel = (s.get("required_channel") or "").strip()
+    if not channel:
+        return True
+    try:
+        member = bot.get_chat_member(channel, int(tg_id))
+        return getattr(member, "status", "") in ("member", "administrator", "creator")
+    except Exception:
+        return False
+
+
+def is_referral_qualified(friend_doc: dict, s: dict) -> bool:
+    req_ids = get_required_task_ids(s)
+    done_ids = {str(x) for x in (friend_doc.get("completed_tasks") or [])}
+    tasks_ok = req_ids.issubset(done_ids) if req_ids else True
+    return tasks_ok and is_user_channel_verified(int(friend_doc["tg_id"]), s)
+
+
+def sync_referrer_qualification(friend_tg_id: int):
+    friend_tg_id = int(friend_tg_id)
+    friend = users_col.find_one({"tg_id": friend_tg_id})
+    if not friend:
+        return False
+    referrer_id = friend.get("referrer_id")
+    if not referrer_id or int(referrer_id) == friend_tg_id:
+        return False
+    if friend.get("referral_qualified") is True:
+        return True
+
+    s = get_settings()
+    if not is_referral_qualified(friend, s):
+        return False
+
+    claimed = users_col.find_one_and_update(
+        {"tg_id": friend_tg_id, "referrer_id": int(referrer_id), "referral_qualified": {"$ne": True}},
+        {"$set": {"referral_qualified": True, "referral_qualified_at": int(time.time())}},
+        return_document=ReturnDocument.AFTER,
+    )
+    if not claimed:
+        return False
+
+    ref_bonus = float(s.get("ref_bonus", 1.0))
+    users_col.update_one(
+        {"tg_id": int(referrer_id)},
+        {
+            "$inc": {
+                "referrals_count": 1,
+                "balance": ref_bonus,
+                "earnings.referrals": ref_bonus,
+            }
+        },
+    )
+    return True
+
+
 def normalize_earnings(user: dict, joining_bonus: float) -> dict:
     raw = user.get("earnings") or {}
     has_any = any(k in raw for k in ("joining", "mining", "tasks", "referrals"))
     if not has_any:
         bal = float(user.get("balance", 0.0))
-        join_val = min(bal, float(joining_bonus))
         return {
-            "joining": join_val,
+            "joining": min(bal, float(joining_bonus)),
             "mining": 0.0,
             "tasks": 0.0,
             "referrals": 0.0,
@@ -115,7 +174,6 @@ def ensure_user(tg_id: int, username: str = "", first_name: str = "", referrer_i
 
     s = get_settings()
     joining_bonus = float(s.get("joining_bonus", 10.0))
-    ref_bonus = float(s.get("ref_bonus", 1.0))
 
     valid_ref = None
     if referrer_id and int(referrer_id) != tg_id and users_col.find_one({"tg_id": int(referrer_id)}):
@@ -134,6 +192,7 @@ def ensure_user(tg_id: int, username: str = "", first_name: str = "", referrer_i
         },
         "wallet_address": "",
         "referrer_id": valid_ref,
+        "referral_qualified": False,
         "referrals_count": 0,
         "completed_tasks": [],
         "mining_started_at": None,
@@ -141,20 +200,7 @@ def ensure_user(tg_id: int, username: str = "", first_name: str = "", referrer_i
         "created_at": int(time.time()),
     }
     users_col.update_one({"tg_id": tg_id}, {"$setOnInsert": doc}, upsert=True)
-    doc = users_col.find_one({"tg_id": tg_id}) or doc
-
-    if valid_ref:
-        users_col.update_one(
-            {"tg_id": valid_ref},
-            {
-                "$inc": {
-                    "referrals_count": 1,
-                    "balance": ref_bonus,
-                    "earnings.referrals": ref_bonus,
-                }
-            },
-        )
-    return doc
+    return users_col.find_one({"tg_id": tg_id}) or doc
 
 
 def get_webapp_url():
@@ -203,7 +249,7 @@ def send_admin_withdrawal_alert(wd_doc: dict, user_doc: dict, s: dict):
         f"<b>New Manual Withdrawal Request</b>\n"
         f"ID: <code>{wd_doc['wd_id']}</code>\n"
         f"User: {user_doc.get('first_name', 'User')} ({uname}) — <code>{user_doc['tg_id']}</code>\n"
-        f"Referrals: {user_doc.get('referrals_count', 0)}/{s['min_referrals']}\n"
+        f"Verified Referrals: {user_doc.get('referrals_count', 0)}/{s['min_referrals']}\n"
         f"Amount: <b>{wd_doc['amount']:.4f} {sym}</b>\n"
         f"Trust Wallet: <code>{wd_doc['wallet_address']}</code>"
     )
@@ -232,12 +278,15 @@ def handle_start(message):
         )
         s = get_settings()
         sym = s["token_symbol"]
+        req_channel = (s.get("required_channel") or "").strip()
+        channel_line = f"• Mandatory Channel: <b>{req_channel}</b>\n" if req_channel else ""
         caption = (
             f"<b>Welcome to {s['bot_title']}</b>\n\n"
             f"• Joining Bonus: <b>+{s['joining_bonus']} {sym}</b>\n"
             f"• Cycle: <b>{s['cycle_hours']}h</b> → <b>{s['reward_per_cycle']} {sym}</b>\n"
-            f"• Referral bonus: <b>+{s['ref_bonus']} {sym}</b> per friend\n"
-            f"• Manual payout: Min <b>{s['min_withdraw']} {sym}</b>, <b>{s['min_referrals']}</b> referrals, "
+            f"• Verified Referral Bonus: <b>+{s['ref_bonus']} {sym}</b> (counted only after 100% tasks)\n"
+            f"{channel_line}"
+            f"• Manual payout: Min <b>{s['min_withdraw']} {sym}</b>, <b>{s['min_referrals']}</b> verified referrals, "
             f"unlocks <b>{s['withdraw_unlock_date']}</b>"
         )
         kb = InlineKeyboardMarkup()
@@ -273,8 +322,9 @@ def handle_admin(message):
         f"• Reward / Cycle: <b>{s['reward_per_cycle']} {s['token_symbol']}</b>\n"
         f"• Cycle Duration: <b>{s['cycle_hours']} hrs</b>\n"
         f"• Min Withdraw: <b>{s['min_withdraw']} {s['token_symbol']}</b>\n"
-        f"• Min Referrals: <b>{s['min_referrals']}</b>\n"
+        f"• Min Verified Referrals: <b>{s['min_referrals']}</b>\n"
         f"• Ref Bonus: <b>{s['ref_bonus']} {s['token_symbol']}</b>\n"
+        f"• Required Channel: <b>{s.get('required_channel') or 'None'}</b>\n"
         f"• Withdraw Unlock Date: <b>{s['withdraw_unlock_date']}</b>\n"
         f"• Pending Withdrawals: <b>{pending_count}</b>\n\n"
         f"Commands:\n"
@@ -282,6 +332,7 @@ def handle_admin(message):
         f"<code>/set_cycle 2</code>\n"
         f"<code>/set_min_wd 10</code>\n"
         f"<code>/set_refs 3</code>\n"
+        f"<code>/set_channel @YourChannel</code> (या <code>none</code>)\n"
         f"<code>/set_wd_date 2027-01-10</code> (या <code>open</code>)\n"
         f"<code>/set_banner https://...</code>"
     )
@@ -341,7 +392,21 @@ def cmd_set_refs(message):
     if val is None or val < 0:
         return
     s = update_settings({"min_referrals": val})
-    bot.reply_to(message, f"Required referrals updated to <b>{s['min_referrals']}</b>.")
+    bot.reply_to(message, f"Required verified referrals updated to <b>{s['min_referrals']}</b>.")
+
+
+@bot.message_handler(commands=["set_channel"])
+def cmd_set_channel(message):
+    if not is_admin(message.from_user.id):
+        return
+    parts = (message.text or "").split(maxsplit=1)
+    if len(parts) < 2:
+        bot.reply_to(message, "Usage: <code>/set_channel @ChannelUsername</code> या <code>/set_channel none</code>")
+        return
+    val = parts[1].strip()
+    channel = "" if val.lower() in ("none", "off", "-") else val
+    update_settings({"required_channel": channel})
+    bot.reply_to(message, f"Required channel updated to <b>{channel or 'None'}</b>.")
 
 
 @bot.message_handler(commands=["set_wd_date"])
@@ -443,6 +508,8 @@ def api_state():
         return jsonify({"error": "tg_id required"}), 400
     tg_id = int(tg_id)
     user = ensure_user(tg_id, data.get("username", ""), data.get("first_name", ""))
+    sync_referrer_qualification(tg_id)
+    user = users_col.find_one({"tg_id": tg_id}) or user
     s = get_settings()
 
     bot_username = "USDTPulse_bot"
@@ -453,18 +520,25 @@ def api_state():
     except Exception:
         pass
 
+    req_ids = get_required_task_ids(s)
+    req_count = len(req_ids)
     friends_cursor = users_col.find(
         {"referrer_id": tg_id},
-        {"_id": 0, "first_name": 1, "username": 1, "completed_tasks": 1},
+        {"_id": 0, "tg_id": 1, "first_name": 1, "username": 1, "completed_tasks": 1, "referral_qualified": 1},
     ).limit(25)
-    invited_friends = [
-        {
+
+    invited_friends = []
+    for f in friends_cursor:
+        done_ids = {str(x) for x in (f.get("completed_tasks") or [])}
+        qualified = bool(f.get("referral_qualified")) or (req_ids.issubset(done_ids) if req_ids else True)
+        invited_friends.append({
+            "tg_id": f.get("tg_id"),
             "first_name": f.get("first_name", "Miner"),
             "username": f.get("username", ""),
-            "completed_tasks_count": len(f.get("completed_tasks") or []),
-        }
-        for f in friends_cursor
-    ]
+            "completed_tasks_count": len(done_ids),
+            "required_tasks_count": req_count,
+            "qualified": qualified,
+        })
 
     refs_count = int(user.get("referrals_count", 0))
     min_refs = int(s.get("min_referrals", 3))
@@ -491,6 +565,8 @@ def api_state():
             "min_withdraw": float(s["min_withdraw"]),
             "min_referrals": min_refs,
             "ref_bonus": float(s["ref_bonus"]),
+            "required_channel": (s.get("required_channel") or "").strip(),
+            "required_tasks_count": req_count,
             "withdraw_unlock_date": (s.get("withdraw_unlock_date") or "").strip(),
         },
     })
@@ -548,6 +624,9 @@ def api_task_claim():
     if not task:
         return jsonify({"error": "Task not found"}), 404
 
+    if (s.get("required_channel") or "").strip() and not is_user_channel_verified(tg_id, s):
+        return jsonify({"error": f"Join {s['required_channel']} first to verify tasks."}), 400
+
     ensure_user(tg_id)
     reward = float(task["reward"])
     updated = users_col.find_one_and_update(
@@ -557,7 +636,14 @@ def api_task_claim():
     )
     if not updated:
         return jsonify({"error": "Task already claimed"}), 400
-    return jsonify({"ok": True, "reward": reward, "balance": float(updated["balance"])})
+
+    qualified_now = sync_referrer_qualification(tg_id)
+    return jsonify({
+        "ok": True,
+        "reward": reward,
+        "balance": float(updated["balance"]),
+        "referral_qualified_now": qualified_now,
+    })
 
 
 @app.route("/api/withdraw", methods=["POST"])
@@ -578,7 +664,7 @@ def api_withdraw():
     if amount < float(s["min_withdraw"]):
         return jsonify({"error": f"Minimum withdrawal is {s['min_withdraw']} {s['token_symbol']}"}), 400
     if int(user.get("referrals_count", 0)) < int(s["min_referrals"]):
-        return jsonify({"error": f"At least {s['min_referrals']} referrals required"}), 400
+        return jsonify({"error": f"At least {s['min_referrals']} verified referrals required"}), 400
 
     debited = users_col.find_one_and_update(
         {"tg_id": tg_id, "balance": {"$gte": amount}},
