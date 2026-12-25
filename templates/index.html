@@ -5,120 +5,79 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>{{ bot_title }}</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  {% if adsgram_block_id %}
+  <script src="https://sad.adsgram.ai/js/sad.min.js"></script>
+  {% endif %}
   <style>
     :root {
-      --bg-top: #14263b;
-      --bg-mid: #0f1b2d;
-      --bg-bot: #0b1220;
-      --card: rgba(24, 38, 61, 0.78);
-      --card-2: rgba(16, 28, 46, 0.85);
-      --border: rgba(125, 211, 252, 0.18);
-      --gold: #fbbf24;
-      --emerald: #10b981;
-      --cyan: #22d3ee;
-      --text: #f8fafc;
-      --muted: #9fb3c8;
+      --bg-top: #14263b; --bg-mid: #0f1b2d; --bg-bot: #0b1220;
+      --card: rgba(24, 38, 61, 0.78); --card-2: rgba(16, 28, 46, 0.85);
+      --border: rgba(125, 211, 252, 0.18); --gold: #fbbf24; --emerald: #10b981;
+      --cyan: #22d3ee; --text: #f8fafc; --muted: #9fb3c8;
     }
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
     body {
-      margin: 0;
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
-      color: var(--text);
-      min-height: 100vh;
-      padding-bottom: 104px;
+      margin: 0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+      color: var(--text); min-height: 100vh; padding-bottom: 104px;
       background:
         radial-gradient(circle at 15% 0%, rgba(16, 185, 129, 0.24), transparent 42%),
         radial-gradient(circle at 88% 12%, rgba(251, 191, 36, 0.20), transparent 40%),
-        radial-gradient(circle at 50% 85%, rgba(56, 189, 248, 0.14), transparent 50%),
         linear-gradient(180deg, var(--bg-top) 0%, var(--bg-mid) 52%, var(--bg-bot) 100%);
     }
     .topbar {
-      position: sticky; top: 0; z-index: 20;
-      display: flex; justify-content: space-between; align-items: center;
-      padding: 14px 18px;
-      background: rgba(15, 27, 45, 0.82);
-      backdrop-filter: blur(14px);
-      border-bottom: 1px solid var(--border);
+      position: sticky; top: 0; z-index: 20; display: flex; justify-content: space-between; align-items: center;
+      padding: 14px 18px; background: rgba(15, 27, 45, 0.82); backdrop-filter: blur(14px); border-bottom: 1px solid var(--border);
     }
     .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 16px; }
-    .brand-dot {
-      width: 11px; height: 11px; border-radius: 50%;
-      background: linear-gradient(135deg, var(--cyan), var(--emerald));
-      box-shadow: 0 0 14px var(--emerald);
-    }
+    .brand-dot { width: 11px; height: 11px; border-radius: 50%; background: linear-gradient(135deg, var(--cyan), var(--emerald)); }
     .balance-pill {
-      display: flex; align-items: center; gap: 8px;
       padding: 7px 14px; border-radius: 999px;
       background: linear-gradient(135deg, rgba(251, 191, 36, 0.22), rgba(16, 185, 129, 0.16));
-      border: 1px solid rgba(251, 191, 36, 0.45);
-      color: var(--gold); font-weight: 800; font-size: 13px;
+      border: 1px solid rgba(251, 191, 36, 0.45); color: var(--gold); font-weight: 800; font-size: 13px;
     }
     .container { max-width: 520px; margin: 0 auto; padding: 16px; }
     .page { display: none; }
     .page.active { display: block; }
-
     .banner-bonus {
       display: flex; justify-content: space-between; align-items: center; gap: 12px;
       padding: 13px 16px; border-radius: 18px; margin-bottom: 14px;
-      background: linear-gradient(120deg, rgba(251, 191, 36, 0.18), rgba(139, 92, 246, 0.18), rgba(16, 185, 129, 0.18));
+      background: linear-gradient(120deg, rgba(251, 191, 36, 0.18), rgba(16, 185, 129, 0.18));
       border: 1px solid rgba(251, 191, 36, 0.35);
     }
     .banner-bonus strong { color: var(--gold); font-size: 14px; }
-    .banner-bonus small { color: var(--text); opacity: 0.9; display: block; font-size: 12px; }
-
+    .banner-bonus small { display: block; font-size: 12px; }
     .card {
-      background: var(--card);
-      backdrop-filter: blur(12px);
-      border: 1px solid var(--border);
-      border-radius: 24px;
-      padding: 20px;
-      margin-bottom: 14px;
-      box-shadow: 0 16px 36px rgba(3, 10, 22, 0.45);
+      background: var(--card); backdrop-filter: blur(12px); border: 1px solid var(--border);
+      border-radius: 24px; padding: 20px; margin-bottom: 14px;
     }
     .hero { text-align: center; }
     .rig {
       width: 196px; height: 196px; margin: 4px auto 18px; border-radius: 50%;
-      display: flex; flex-direction: column; align-items: center; justify-content: center;
-      background:
-        radial-gradient(circle at 35% 25%, rgba(34, 211, 238, 0.25), transparent 55%),
-        conic-gradient(from 140deg, var(--emerald), var(--cyan), var(--gold), var(--emerald));
-      padding: 5px;
-      box-shadow: 0 0 42px rgba(16, 185, 129, 0.32);
+      background: conic-gradient(from 140deg, var(--emerald), var(--cyan), var(--gold), var(--emerald)); padding: 5px;
     }
     .rig-inner {
-      width: 100%; height: 100%; border-radius: 50%;
-      background: linear-gradient(160deg, #162a45 0%, #0e1a2d 100%);
+      width: 100%; height: 100%; border-radius: 50%; background: linear-gradient(160deg, #162a45 0%, #0e1a2d 100%);
       display: flex; flex-direction: column; align-items: center; justify-content: center;
     }
-    .rig.active { animation: pulseRing 2.2s infinite ease-in-out; }
-    @keyframes pulseRing {
-      0%, 100% { box-shadow: 0 0 36px rgba(16, 185, 129, 0.35); }
-      50% { box-shadow: 0 0 60px rgba(251, 191, 36, 0.45); }
-    }
-    .timer { font-size: 30px; font-weight: 900; letter-spacing: 0.6px; }
+    .timer { font-size: 30px; font-weight: 900; }
     .rig-sub { font-size: 11px; color: var(--gold); font-weight: 700; margin-top: 6px; text-transform: uppercase; }
-
     .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 14px; }
-    .stat {
-      background: var(--card-2); border: 1px solid var(--border);
-      border-radius: 16px; padding: 13px; text-align: left;
-    }
+    .stat { background: var(--card-2); border: 1px solid var(--border); border-radius: 16px; padding: 13px; text-align: left; }
     .stat span { font-size: 11px; color: var(--muted); display: block; }
-    .stat b { font-size: 15px; color: #fff; margin-top: 4px; display: block; }
-
+    .stat b { font-size: 15px; margin-top: 4px; display: block; }
     .btn {
-      width: 100%; border: 0; border-radius: 16px; padding: 16px;
-      font-size: 15px; font-weight: 800; color: #06211a; cursor: pointer;
-      background: linear-gradient(90deg, #34d399 0%, #22d3ee 55%, #fbbf24 100%);
-      box-shadow: 0 10px 24px rgba(16, 185, 129, 0.28);
+      width: 100%; border: 0; border-radius: 16px; padding: 16px; font-size: 15px; font-weight: 800;
+      color: #06211a; cursor: pointer; background: linear-gradient(90deg, #34d399 0%, #22d3ee 55%, #fbbf24 100%);
     }
     .btn:disabled { opacity: 0.55; cursor: not-allowed; }
-
+    .ad-slot {
+      margin-top: 14px; padding: 12px; border-radius: 14px; text-align: center; font-size: 12px; color: var(--muted);
+      background: rgba(9, 18, 32, 0.75); border: 1px dashed rgba(125, 211, 252, 0.35);
+    }
     .section-title { font-size: 15px; font-weight: 800; margin: 0 0 12px; display: flex; justify-content: space-between; align-items: center; }
     .mini-list { display: flex; flex-direction: column; gap: 10px; }
     .row-card {
-      background: var(--card-2); border: 1px solid var(--border);
-      border-radius: 16px; padding: 13px 15px;
+      background: var(--card-2); border: 1px solid var(--border); border-radius: 16px; padding: 13px 15px;
       display: flex; justify-content: space-between; align-items: center; gap: 10px;
     }
     .tag {
@@ -130,65 +89,42 @@
       background: linear-gradient(135deg, #fbbf24, #f59e0b); color: #111827; cursor: pointer;
     }
     .claim-btn:disabled { background: rgba(148, 163, 184, 0.22); color: var(--muted); cursor: default; }
-
+    .input {
+      width: 100%; padding: 13px 14px; border-radius: 14px; border: 1px solid var(--border);
+      background: rgba(11, 18, 32, 0.85); color: #fff; font-size: 13px;
+    }
+    .copy-btn { border: 0; border-radius: 14px; padding: 0 18px; font-weight: 800; background: var(--gold); color: #0f172a; cursor: pointer; }
+    .copy-row { display: flex; gap: 8px; margin-top: 12px; }
     .ref-hero {
       text-align: center; padding: 20px; border-radius: 22px; margin-bottom: 14px;
-      background: linear-gradient(135deg, rgba(139, 92, 246, 0.25), rgba(34, 211, 238, 0.16), rgba(251, 191, 36, 0.18));
+      background: linear-gradient(135deg, rgba(139, 92, 246, 0.25), rgba(34, 211, 238, 0.16));
       border: 1px solid rgba(251, 191, 36, 0.35);
     }
-    .ref-num { font-size: 38px; font-weight: 900; color: var(--gold); line-height: 1.1; }
-    .copy-row { display: flex; gap: 8px; margin-top: 12px; }
-    .input {
-      width: 100%; padding: 13px 14px; border-radius: 14px;
-      border: 1px solid var(--border); background: rgba(11, 18, 32, 0.85); color: #fff; font-size: 13px;
-    }
-    .copy-btn {
-      border: 0; border-radius: 14px; padding: 0 18px; font-weight: 800;
-      background: var(--gold); color: #0f172a; cursor: pointer;
-    }
-
+    .ref-num { font-size: 38px; font-weight: 900; color: var(--gold); }
     .breakdown-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 12px 0 14px; }
-    .bk-box {
-      background: var(--card-2); border: 1px solid var(--border); border-radius: 15px; padding: 12px;
-    }
+    .bk-box { background: var(--card-2); border: 1px solid var(--border); border-radius: 15px; padding: 12px; }
     .bk-box small { color: var(--muted); font-size: 11px; display: block; }
     .bk-box b { color: var(--emerald); font-size: 14px; margin-top: 4px; display: block; }
     .lock-note {
       padding: 12px 14px; border-radius: 15px; margin-bottom: 12px; font-size: 12px;
       background: rgba(251, 191, 36, 0.12); border: 1px solid rgba(251, 191, 36, 0.35); color: #fde68a;
     }
-
     .nav {
-      position: fixed; left: 14px; right: 14px; bottom: 14px; max-width: 492px; margin: 0 auto;
-      height: 70px; border-radius: 26px; padding: 6px;
-      display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px;
-      background: rgba(15, 27, 45, 0.92); backdrop-filter: blur(16px);
-      border: 1px solid var(--border); box-shadow: 0 14px 36px rgba(0, 0, 0, 0.5);
+      position: fixed; left: 14px; right: 14px; bottom: 14px; max-width: 492px; margin: 0 auto; height: 70px;
+      border-radius: 26px; padding: 6px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px;
+      background: rgba(15, 27, 45, 0.92); backdrop-filter: blur(16px); border: 1px solid var(--border);
     }
     .nav-btn {
       border: 0; background: transparent; color: var(--muted); border-radius: 20px;
-      font-size: 11px; font-weight: 700; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
-      cursor: pointer;
+      font-size: 11px; font-weight: 700; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; cursor: pointer;
     }
-    .nav-btn.active {
-      color: #fff;
-      background: linear-gradient(135deg, rgba(16, 185, 129, 0.28), rgba(251, 191, 36, 0.22));
-      border: 1px solid rgba(251, 191, 36, 0.4);
-    }
+    .nav-btn.active { color: #fff; background: linear-gradient(135deg, rgba(16, 185, 129, 0.28), rgba(251, 191, 36, 0.22)); }
     .toast {
       position: fixed; top: 72px; left: 50%; transform: translateX(-50%); z-index: 60;
       background: linear-gradient(90deg, #fbbf24, #34d399); color: #0b1220;
       padding: 10px 18px; border-radius: 999px; font-weight: 800; font-size: 12px; display: none;
     }
-    .mine-gate {
-      display: none;
-      margin-top: 14px;
-      padding: 14px;
-      border-radius: 16px;
-      background: rgba(11, 18, 32, 0.92);
-      border: 1px solid rgba(251, 191, 36, 0.45);
-      text-align: center;
-    }
+    .mine-gate { display: none; margin-top: 14px; padding: 14px; border-radius: 16px; background: rgba(11, 18, 32, 0.92); border: 1px solid rgba(251, 191, 36, 0.45); text-align: center; }
   </style>
 </head>
 <body>
@@ -201,12 +137,8 @@
       <div id="entryGateText" style="font-size:13px;color:var(--muted);margin-bottom:14px;">
         Please join @DropAlertsIn before continuing, then verify your membership.
       </div>
-      <a id="entryJoinBtn" href="https://t.me/DropAlertsIn" target="_blank" class="btn" style="display:block;text-decoration:none;margin-bottom:10px;">
-        1. Join @DropAlertsIn
-      </a>
-      <button class="copy-btn" style="width:100%;padding:14px;" onclick="verifyEntryGate()">
-        2. Verify &amp; Enter
-      </button>
+      <a id="entryJoinBtn" href="https://t.me/DropAlertsIn" target="_blank" class="btn" style="display:block;text-decoration:none;margin-bottom:10px;">1. Join @DropAlertsIn</a>
+      <button class="copy-btn" style="width:100%;padding:14px;" onclick="verifyEntryGate()">2. Verify &amp; Enter</button>
       <div id="entryGateErr" style="font-size:12px;color:#fca5a5;margin-top:10px;"></div>
     </div>
   </div>
@@ -235,15 +167,15 @@
             <div class="rig-sub" id="statusText">Ready to Mine</div>
           </div>
         </div>
-
         <div class="grid-2">
           <div class="stat"><span>Cycle Reward</span><b id="rewardVal">5.00 {{ token_symbol }}</b></div>
           <div class="stat"><span>Node Speed</span><b>148.4 MH/s</b></div>
         </div>
-
         <button class="btn" id="mineBtn" onclick="onMineClick()">Start Mining</button>
         <p id="subMsg" style="font-size:12px;color:var(--muted);margin:10px 0 0;"></p>
-
+        <div class="ad-slot" id="monetagSlot">
+          Sponsored Mining Node • Zone: <b id="monetagZoneText">{{ monetag_zone_id or "Configure MONETAG_ZONE_ID" }}</b>
+        </div>
         <div class="mine-gate" id="mineChannelGate">
           <div style="font-size:14px;font-weight:800;color:var(--gold);margin-bottom:6px;">Channel Join Required</div>
           <div id="mineGateText" style="font-size:12px;color:var(--muted);margin-bottom:12px;"></div>
@@ -257,7 +189,6 @@
         <div class="section-title"><span>Quick Boost Tasks</span><span class="tag" onclick="jumpTab('tasks')" style="cursor:pointer;">View All</span></div>
         <div class="mini-list" id="homeQuickTasks"></div>
       </div>
-
       <div class="card">
         <div class="section-title"><span>Payout Progress</span><span class="tag" id="homeRefProg">0 / 3 Refs</span></div>
         <div style="font-size:13px;color:var(--muted);" id="homeUnlockInfo">Checking unlock schedule...</div>
@@ -267,16 +198,20 @@
     <!-- TAB 2: TASKS -->
     <section id="page-tasks" class="page">
       <div class="card">
+        <div class="section-title"><span>Watch &amp; Earn (AdsGram)</span><span class="tag" id="adBatchBadge">0 / 6 Ads</span></div>
+        <div class="row-card">
+          <div>
+            <div style="font-weight:700;font-size:13px;" id="adCardTitle">Watch Sponsored Ad</div>
+            <div style="font-size:11px;color:var(--gold);margin-top:2px;" id="adCardSub">Earn rewards • 30s cooldown • 2.5h batch reset</div>
+          </div>
+          <button class="claim-btn" id="watchAdBtn" onclick="watchAdsGram()">Watch</button>
+        </div>
+        <div id="adStatusText" style="font-size:12px;color:var(--muted);margin-top:10px;"></div>
+      </div>
+
+      <div class="card">
         <div class="section-title"><span>Active Missions</span><span class="tag">Boost Balance</span></div>
         <div class="mini-list" id="tasksList"></div>
-      </div>
-      <div class="card">
-        <div class="section-title"><span>How Task Rewards Work</span></div>
-        <div style="font-size:13px;color:var(--muted);line-height:1.6;">
-          • Complete each mission once to credit instant {{ token_symbol }} to your earnings.<br/>
-          • Completed tasks also reflect in your referral activity stats.<br/>
-          • Admin can add/update rewards dynamically from the bot.
-        </div>
       </div>
     </section>
 
@@ -291,16 +226,6 @@
           <button class="copy-btn" onclick="copyRef()">Copy</button>
         </div>
       </div>
-
-      <div class="card">
-        <div class="section-title"><span>Referral Rules &amp; Milestones</span></div>
-        <div class="mini-list">
-          <div class="row-card"><span>Join Bonus per Friend</span><span class="tag" id="refBonusTag">+1.00 {{ token_symbol }}</span></div>
-          <div class="row-card"><span>Unlock Requirement</span><span class="tag" id="refReqTag">3 Active Referrals</span></div>
-          <div class="row-card"><span>Task Tracking</span><span class="tag">Live Count</span></div>
-        </div>
-      </div>
-
       <div class="card">
         <div class="section-title"><span>Invited Friends &amp; Tasks</span><span class="tag" id="friendListBadge">0 Users</span></div>
         <div class="mini-list" id="friendsList"></div>
@@ -315,21 +240,16 @@
         <div class="breakdown-grid">
           <div class="bk-box"><small>Joining Bonus</small><b id="bkJoin">0.00</b></div>
           <div class="bk-box"><small>Mining Earnings</small><b id="bkMine">0.00</b></div>
-          <div class="bk-box"><small>Task Earnings</small><b id="bkTask">0.00</b></div>
+          <div class="bk-box"><small>Task &amp; Ad Earnings</small><b id="bkTask">0.00</b></div>
           <div class="bk-box"><small>Referral Earnings</small><b id="bkRef">0.00</b></div>
         </div>
-
         <div class="lock-note" id="wdScheduleBox">Withdrawal schedule loading...</div>
-
         <label style="font-size:12px;color:var(--muted);">Trust Wallet Address</label>
         <input class="input" id="walletInput" placeholder="Paste Trust Wallet USDT address..." style="margin:6px 0 12px;" />
-
         <label style="font-size:12px;color:var(--muted);">Amount ({{ token_symbol }})</label>
         <input class="input" id="amountInput" type="number" step="0.5" placeholder="Enter withdrawal amount..." style="margin:6px 0 14px;" />
-
         <button class="btn" id="wdBtn" onclick="submitWithdraw()">Request Withdrawal</button>
       </div>
-
       <div class="card">
         <div class="section-title"><span>Withdrawal History</span></div>
         <div class="mini-list" id="wdHistory"></div>
@@ -348,52 +268,38 @@
     const tg = window.Telegram?.WebApp;
     if (tg) { tg.ready(); tg.expand(); }
     const user = tg?.initDataUnsafe?.user || { id: 5911965767, username: "admin", first_name: "Admin" };
-    let state = null;
-    let timer = null;
+    let state = null, timer = null, adTimer = null;
 
     function escapeHtml(str) {
-      return String(str ?? "")
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;");
+      return String(str ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
     }
-
     function getChannelUrl(ch) {
       const clean = String(ch || "DropAlertsIn").replace(/^@/, "").trim();
       return `https://t.me/${clean || "DropAlertsIn"}`;
     }
-
     function enforceEntryGate() {
       const reqCh = (state?.rules?.required_channel || "").trim();
       const verified = state?.channel_verified === true;
       const gate = document.getElementById("entryGate");
       if (reqCh && !verified) {
-        const clean = reqCh.replace(/^@/, "");
-        document.getElementById("entryJoinBtn").href = `https://t.me/${clean}`;
+        document.getElementById("entryJoinBtn").href = getChannelUrl(reqCh);
         document.getElementById("entryJoinBtn").textContent = `1. Join ${reqCh}`;
-        document.getElementById("entryGateText").textContent =
-          `Please join ${reqCh} to unlock the app and start mining.`;
+        document.getElementById("entryGateText").textContent = `Please join ${reqCh} to unlock the app and start mining.`;
         gate.style.display = "flex";
       } else {
         gate.style.display = "none";
       }
     }
-
     async function verifyEntryGate() {
-      const errEl = document.getElementById("entryGateErr");
-      errEl.textContent = "Checking membership...";
+      document.getElementById("entryGateErr").textContent = "Checking membership...";
       await loadState();
       if (state?.channel_verified !== true) {
-        errEl.textContent = state?.channel_check_error
-          ? "Bot is not an admin in the channel or verification failed."
-          : "Membership not detected yet. Join the channel and tap Verify again.";
+        document.getElementById("entryGateErr").textContent = "Membership not detected yet. Join the channel and tap Verify again.";
       } else {
-        errEl.textContent = "";
+        document.getElementById("entryGateErr").textContent = "";
         showToast("Verified! Welcome.");
       }
     }
-
     function openMineGate(reqCh, errText) {
       const ch = reqCh || state?.rules?.required_channel || "@DropAlertsIn";
       document.getElementById("mineGateText").textContent = `Join ${ch} first, then verify to start mining.`;
@@ -401,22 +307,17 @@
       document.getElementById("mineGateErr").textContent = errText || "";
       document.getElementById("mineChannelGate").style.display = "block";
     }
-
     function hideMineGate() {
       document.getElementById("mineGateErr").textContent = "";
       document.getElementById("mineChannelGate").style.display = "none";
     }
-
     function switchTab(tab, btn) {
       document.querySelectorAll(".page").forEach(p => p.classList.remove("active"));
       document.querySelectorAll(".nav-btn").forEach(b => b.classList.remove("active"));
       document.getElementById("page-" + tab).classList.add("active");
       if (btn) btn.classList.add("active");
     }
-    function jumpTab(tab) {
-      const btn = document.querySelector(`.nav-btn[data-tab="${tab}"]`);
-      switchTab(tab, btn);
-    }
+    function jumpTab(tab) { switchTab(tab, document.querySelector(`.nav-btn[data-tab="${tab}"]`)); }
     function fmtSec(sec) {
       const h = String(Math.floor(sec / 3600)).padStart(2, "0");
       const m = String(Math.floor((sec % 3600) / 60)).padStart(2, "0");
@@ -425,24 +326,61 @@
     }
     function showToast(msg) {
       const el = document.getElementById("toast");
-      el.textContent = msg;
-      el.style.display = "block";
-      setTimeout(() => el.style.display = "none", 2200);
+      el.textContent = msg; el.style.display = "block";
+      setTimeout(() => el.style.display = "none", 2400);
     }
     async function loadState() {
       try {
         const res = await fetch("/api/state", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
+          method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ tg_id: user.id, username: user.username, first_name: user.first_name })
         });
         const data = await res.json();
-        if (!data.error) {
-          state = data;
-          render();
-        }
-      } catch (e) {
-        showToast("Syncing state...");
+        if (!data.error) { state = data; render(); }
+      } catch (e) { showToast("Syncing state..."); }
+    }
+    function renderAdSection() {
+      const ads = state.ads || {};
+      const sym = state.token_symbol || "USDT";
+      const watches = Number(ads.watches_in_batch || 0);
+      const limit = Number(ads.batch_limit || 6);
+      const reward = Number(ads.reward || 0.5).toFixed(2);
+      const hrs = Number(ads.batch_cooldown_hours || 2.5);
+      let rem = Number(ads.remaining_sec || 0);
+
+      document.getElementById("adBatchBadge").textContent = `${watches} / ${limit} Ads`;
+      document.getElementById("adCardTitle").textContent = `Watch Ad (+${reward} ${sym})`;
+      document.getElementById("adCardSub").textContent = `${ads.ad_cooldown_sec || 30}s cooldown • ${hrs}h reset after ${limit} ads`;
+
+      clearInterval(adTimer);
+      const btn = document.getElementById("watchAdBtn");
+      const status = document.getElementById("adStatusText");
+
+      if (ads.status === "batch_cooldown" && rem > 0) {
+        btn.disabled = true;
+        btn.textContent = "Cooldown";
+        const tick = () => {
+          status.textContent = `Batch completed. Please wait ${fmtSec(rem)} before watching ads again.`;
+          if (rem <= 0) { clearInterval(adTimer); loadState(); }
+          rem -= 1;
+        };
+        tick();
+        adTimer = setInterval(tick, 1000);
+      } else if (ads.status === "ad_cooldown" && rem > 0) {
+        btn.disabled = true;
+        btn.textContent = `${rem}s`;
+        const tick = () => {
+          btn.textContent = `${rem}s`;
+          status.textContent = `Next ad unlocks in ${rem} seconds.`;
+          if (rem <= 0) { clearInterval(adTimer); loadState(); }
+          rem -= 1;
+        };
+        tick();
+        adTimer = setInterval(tick, 1000);
+      } else {
+        btn.disabled = false;
+        btn.textContent = "Watch";
+        status.textContent = `Ready to watch (${watches}/${limit} completed in current batch).`;
       }
     }
     function render() {
@@ -455,12 +393,11 @@
       document.getElementById("welcomeText").textContent = `New miners get +${Number(rules.joining_bonus || 10).toFixed(2)} ${state.token_symbol} joining credit`;
       document.getElementById("rewardVal").textContent = `${Number(state.mining.reward).toFixed(2)} ${state.token_symbol}`;
       document.getElementById("walletInput").value = state.wallet_address || "";
+      document.getElementById("monetagZoneText").textContent = state.monetag_zone_id || "Configure MONETAG_ZONE_ID";
 
       document.getElementById("refCoins").textContent = `${Number(bk.referrals || 0).toFixed(2)} ${state.token_symbol}`;
       document.getElementById("refCount").textContent = state.referrals_count;
       document.getElementById("refReq").textContent = rules.min_referrals ?? 3;
-      document.getElementById("refBonusTag").textContent = `+${Number(rules.ref_bonus || 1).toFixed(2)} ${state.token_symbol}`;
-      document.getElementById("refReqTag").textContent = `${rules.min_referrals ?? 3} Referrals`;
       document.getElementById("refLink").value = `https://t.me/${state.bot_username || "USDTPulse_bot"}?start=${user.id}`;
 
       document.getElementById("bkJoin").textContent = `${Number(bk.joining).toFixed(2)} ${state.token_symbol}`;
@@ -480,179 +417,121 @@
 
       clearInterval(timer);
       let rem = state.mining.remaining_sec;
-      const rig = document.getElementById("rigBox");
-      const btn = document.getElementById("mineBtn");
-      const statusEl = document.getElementById("statusText");
-      const timerEl = document.getElementById("timerText");
-
+      const rig = document.getElementById("rigBox"), btn = document.getElementById("mineBtn");
+      const statusEl = document.getElementById("statusText"), timerEl = document.getElementById("timerText");
       if (state.mining.status === "claimable") {
-        rig.classList.remove("active");
-        timerEl.textContent = "00:00:00";
-        statusEl.textContent = "Claim Ready";
-        btn.disabled = false;
-        btn.textContent = `Claim +${state.mining.reward} ${state.token_symbol}`;
-        btn.dataset.mode = "claim";
+        rig.classList.remove("active"); timerEl.textContent = "00:00:00"; statusEl.textContent = "Claim Ready";
+        btn.disabled = false; btn.textContent = `Claim +${state.mining.reward} ${state.token_symbol}`; btn.dataset.mode = "claim";
       } else if (state.mining.status === "mining") {
-        rig.classList.add("active");
-        btn.disabled = true;
-        btn.textContent = "Mining in progress...";
-        btn.dataset.mode = "busy";
-        timerEl.textContent = fmtSec(rem);
-        statusEl.textContent = "Mining Active";
-        timer = setInterval(() => {
-          if (rem <= 0) { clearInterval(timer); loadState(); }
-          else { rem -= 1; timerEl.textContent = fmtSec(rem); }
-        }, 1000);
+        rig.classList.add("active"); btn.disabled = true; btn.textContent = "Mining in progress..."; btn.dataset.mode = "busy";
+        timerEl.textContent = fmtSec(rem); statusEl.textContent = "Mining Active";
+        timer = setInterval(() => { if (rem <= 0) { clearInterval(timer); loadState(); } else { rem -= 1; timerEl.textContent = fmtSec(rem); } }, 1000);
       } else {
-        rig.classList.remove("active");
-        timerEl.textContent = fmtSec(state.mining.duration_sec);
-        statusEl.textContent = "Ready to Mine";
-        btn.disabled = false;
-        btn.textContent = "Start Mining";
-        btn.dataset.mode = "start";
+        rig.classList.remove("active"); timerEl.textContent = fmtSec(state.mining.duration_sec); statusEl.textContent = "Ready to Mine";
+        btn.disabled = false; btn.textContent = "Start Mining"; btn.dataset.mode = "start";
       }
 
-      if (state.channel_verified === true) {
-        hideMineGate();
-      }
+      if (state.channel_verified === true) hideMineGate();
       enforceEntryGate();
+      renderAdSection();
 
-      const taskHtml = (state.tasks || []).map(t => {
+      document.getElementById("tasksList").innerHTML = (state.tasks || []).map(t => {
         const done = (state.completed_tasks || []).includes(t.task_id);
-        return `<div class="row-card">
-          <div>
-            <div style="font-weight:700;font-size:13px;">${escapeHtml(t.title)}</div>
-            <div style="font-size:11px;color:var(--gold);margin-top:2px;">+${escapeHtml(t.reward)} ${sym}</div>
-          </div>
-          <button class="claim-btn" ${done ? "disabled" : ""} data-task-id="${escapeHtml(t.task_id)}" data-task-url="${escapeHtml(t.url || "")}" onclick="claimTaskFromEl(this)">${done ? "Done" : "Claim"}</button>
-        </div>`;
+        return `<div class="row-card"><div><div style="font-weight:700;font-size:13px;">${escapeHtml(t.title)}</div><div style="font-size:11px;color:var(--gold);margin-top:2px;">+${escapeHtml(t.reward)} ${sym}</div></div>
+          <button class="claim-btn" ${done ? "disabled" : ""} data-task-id="${escapeHtml(t.task_id)}" data-task-url="${escapeHtml(t.url || "")}" onclick="claimTaskFromEl(this)">${done ? "Done" : "Claim"}</button></div>`;
       }).join("");
-      document.getElementById("tasksList").innerHTML = taskHtml;
       document.getElementById("homeQuickTasks").innerHTML = (state.tasks || []).slice(0, 2).map(t => {
         const done = (state.completed_tasks || []).includes(t.task_id);
-        return `<div class="row-card">
-          <span style="font-size:13px;font-weight:600;">${escapeHtml(t.title)}</span>
-          <span class="tag">${done ? "Completed" : "+" + escapeHtml(t.reward) + " " + sym}</span>
-        </div>`;
+        return `<div class="row-card"><span style="font-size:13px;font-weight:600;">${escapeHtml(t.title)}</span><span class="tag">${done ? "Completed" : "+" + escapeHtml(t.reward) + " " + sym}</span></div>`;
       }).join("");
 
       const friends = state.invited_friends || [];
       document.getElementById("friendListBadge").textContent = `${friends.length} Users`;
       document.getElementById("friendsList").innerHTML = friends.length
-        ? friends.map(f => `<div class="row-card">
-            <div>
-              <div style="font-weight:700;font-size:13px;">${escapeHtml(f.first_name || "Miner")}${f.username ? " (@" + escapeHtml(f.username) + ")" : ""}</div>
-              <div style="font-size:11px;color:var(--muted);">Tasks completed: ${Number(f.completed_tasks_count || 0)}/${Number(f.required_tasks_count || 0)}</div>
-            </div>
-            <span class="tag">${f.qualified ? "Verified" : "Pending"}</span>
-          </div>`).join("")
-        : `<div style="font-size:12px;color:var(--muted);text-align:center;padding:8px;">No invited friends yet. Share your link to unlock payouts.</div>`;
+        ? friends.map(f => `<div class="row-card"><div><div style="font-weight:700;font-size:13px;">${escapeHtml(f.first_name || "Miner")}</div><div style="font-size:11px;color:var(--muted);">Tasks: ${Number(f.completed_tasks_count || 0)}/${Number(f.required_tasks_count || 0)}</div></div><span class="tag">${f.qualified ? "Verified" : "Pending"}</span></div>`).join("")
+        : `<div style="font-size:12px;color:var(--muted);text-align:center;padding:8px;">No invited friends yet.</div>`;
 
       const wds = state.withdrawals || [];
       document.getElementById("wdHistory").innerHTML = wds.length
-        ? wds.map(w => `<div class="row-card">
-            <div>
-              <div style="font-weight:700;font-size:13px;">${Number(w.amount).toFixed(2)} ${sym}</div>
-              <div style="font-size:11px;color:var(--muted);">${escapeHtml(String(w.wallet_address || "").slice(0, 18))}...</div>
-            </div>
-            <span class="tag">${escapeHtml(String(w.status || "pending").toUpperCase())}</span>
-          </div>`).join("")
+        ? wds.map(w => `<div class="row-card"><div><div style="font-weight:700;font-size:13px;">${Number(w.amount).toFixed(2)} ${sym}</div><div style="font-size:11px;color:var(--muted);">${escapeHtml(String(w.wallet_address || "").slice(0, 18))}...</div></div><span class="tag">${escapeHtml(String(w.status || "pending").toUpperCase())}</span></div>`).join("")
         : `<div style="font-size:12px;color:var(--muted);text-align:center;padding:8px;">No withdrawal requests yet.</div>`;
+    }
+
+    async function watchAdsGram() {
+      const btn = document.getElementById("watchAdBtn");
+      btn.disabled = true;
+      try {
+        const blockId = state?.adsgram_block_id || "";
+        if (blockId && typeof window.Adsgram === "function") {
+          const controller = window.Adsgram.init({ blockId });
+          await controller.show();
+        }
+        const res = await fetch("/api/ads/claim", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ tg_id: user.id })
+        });
+        const data = await res.json();
+        if (res.status === 403 && data.code === "CHANNEL_REQUIRED") {
+          jumpTab("home"); enforceEntryGate(); openMineGate(data.required_channel, data.error); return;
+        }
+        if (data.ok) {
+          showToast(data.batch_completed
+            ? `Batch completed! Wait ${data.batch_cooldown_hours}h for next batch.`
+            : `Earned +${data.reward} ${state.token_symbol}!`);
+        } else {
+          showToast(data.error || "Ad reward unavailable.");
+        }
+      } catch (e) {
+        showToast("Ad was not completed.");
+      }
+      await loadState();
     }
 
     async function startMiningRequest() {
       const btn = document.getElementById("mineBtn");
-      const msg = document.getElementById("subMsg");
       btn.disabled = true;
-      const res = await fetch("/api/mine/start", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ tg_id: user.id })
-      });
+      const res = await fetch("/api/mine/start", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tg_id: user.id }) });
       const data = await res.json();
-      if (res.status === 403 && data.code === "CHANNEL_REQUIRED") {
-        openMineGate(data.required_channel, data.error);
-        enforceEntryGate();
-        btn.disabled = false;
-        return;
-      }
+      if (res.status === 403 && data.code === "CHANNEL_REQUIRED") { openMineGate(data.required_channel, data.error); enforceEntryGate(); btn.disabled = false; return; }
       hideMineGate();
-      msg.textContent = data.ok ? "Mining cycle started!" : (data.error || "Failed");
+      document.getElementById("subMsg").textContent = data.ok ? "Mining cycle started!" : (data.error || "Failed.");
       await loadState();
     }
-
     async function verifyAndStartMining() {
       document.getElementById("mineGateErr").textContent = "Checking membership...";
       await loadState();
-      if (state && state.channel_verified !== true) {
-        openMineGate(state.rules?.required_channel, "Membership not detected yet. Join the channel and tap Verify again.");
-        return;
-      }
-      hideMineGate();
-      await startMiningRequest();
+      if (state && state.channel_verified !== true) { openMineGate(state.rules?.required_channel, "Membership not detected yet. Join the channel and tap Verify again."); return; }
+      hideMineGate(); await startMiningRequest();
     }
-
     async function onMineClick() {
       const btn = document.getElementById("mineBtn");
-      const msg = document.getElementById("subMsg");
-      msg.textContent = "";
+      document.getElementById("subMsg").textContent = "";
       if (btn.dataset.mode === "start") {
-        if (state?.channel_verified !== true) {
-          enforceEntryGate();
-          openMineGate(state?.rules?.required_channel);
-          return;
-        }
+        if (state?.channel_verified !== true) { enforceEntryGate(); openMineGate(state?.rules?.required_channel); return; }
         await startMiningRequest();
       } else if (btn.dataset.mode === "claim") {
-        const res = await fetch("/api/mine/claim", {
-          method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ tg_id: user.id })
-        });
+        const res = await fetch("/api/mine/claim", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tg_id: user.id }) });
         const data = await res.json();
         if (data.ok) showToast(`Claimed +${data.reward} ${state.token_symbol}!`);
         await loadState();
       }
     }
     async function claimTaskFromEl(el) {
-      const tid = el.dataset.taskId;
-      const url = el.dataset.taskUrl;
-      if (url && /^https?:\/\//i.test(url)) {
-        if (tg?.openLink) tg.openLink(url);
-        else window.open(url, "_blank");
-      }
-      const res = await fetch("/api/task/claim", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ tg_id: user.id, task_id: tid })
-      });
+      const tid = el.dataset.taskId, url = el.dataset.taskUrl;
+      if (url && /^https?:\/\//i.test(url)) { if (tg?.openLink) tg.openLink(url); else window.open(url, "_blank"); }
+      const res = await fetch("/api/task/claim", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tg_id: user.id, task_id: tid }) });
       const data = await res.json();
-      if (res.status === 403 && data.code === "CHANNEL_REQUIRED") {
-        jumpTab("home");
-        enforceEntryGate();
-        openMineGate(data.required_channel, data.error);
-        return;
-      }
+      if (res.status === 403 && data.code === "CHANNEL_REQUIRED") { jumpTab("home"); enforceEntryGate(); openMineGate(data.required_channel, data.error); return; }
       if (data.ok) showToast(`Task +${data.reward} ${state.token_symbol}!`);
       await loadState();
     }
-    function copyRef() {
-      const el = document.getElementById("refLink");
-      el.select();
-      navigator.clipboard?.writeText(el.value);
-      showToast("Referral link copied!");
-    }
+    function copyRef() { const el = document.getElementById("refLink"); el.select(); navigator.clipboard?.writeText(el.value); showToast("Referral link copied!"); }
     async function submitWithdraw() {
       const wallet = document.getElementById("walletInput").value.trim();
       const amount = parseFloat(document.getElementById("amountInput").value || 0);
-      const res = await fetch("/api/withdraw", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ tg_id: user.id, wallet_address: wallet, amount })
-      });
+      const res = await fetch("/api/withdraw", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tg_id: user.id, wallet_address: wallet, amount }) });
       const data = await res.json();
-      if (data.ok) {
-        showToast("Withdrawal sent for approval!");
-        document.getElementById("amountInput").value = "";
-      } else {
-        alert(data.error || "Withdrawal locked");
-      }
+      if (data.ok) { showToast("Withdrawal sent for approval!"); document.getElementById("amountInput").value = ""; } else { alert(data.error || "Withdrawal locked."); }
       await loadState();
     }
     loadState();
