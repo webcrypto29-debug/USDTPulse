@@ -5,153 +5,222 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>{{ bot_title }}</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <!-- Optional: Web App ke andar Telegram Mini App ad SDK yahan attach karein -->
-  <script id="miniapp-ad-sdk" src="" async></script>
   <style>
     :root {
-      --bg: #0b0e11;
-      --card: #141920;
-      --accent: #26a17b;
-      --accent-soft: rgba(38, 161, 123, 0.16);
-      --text: #f3f6f9;
-      --muted: #8b96a5;
-      --border: #232b36;
+      --bg: #090b10;
+      --card-bg: #131722;
+      --border: #232c3f;
+      --gold: #f5c518;
+      --green: #26a17b;
+      --text: #ffffff;
+      --text-muted: #8b96a5;
     }
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
     body {
       margin: 0;
-      font-family: system-ui, -apple-system, sans-serif;
-      background: var(--bg);
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+      background: radial-gradient(circle at top, #1c2436 0%, #090b10 80%);
       color: var(--text);
-      padding-bottom: 78px;
+      min-height: 100vh;
+      padding-bottom: 96px;
     }
     .topbar {
       display: flex; justify-content: space-between; align-items: center;
-      padding: 14px 16px; border-bottom: 1px solid var(--border); background: #0e1217;
+      padding: 14px 18px; border-bottom: 1px solid var(--border);
+      background: rgba(19, 23, 34, 0.88); backdrop-filter: blur(10px);
     }
     .brand { font-weight: 700; font-size: 16px; display: flex; align-items: center; gap: 8px; }
-    .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 12px var(--accent); }
-    .bal-pill { background: var(--accent-soft); color: #5ce0b5; padding: 6px 12px; border-radius: 999px; font-weight: 700; font-size: 13px; }
-    .container { padding: 16px; max-width: 520px; margin: 0 auto; }
+    .coin-badge {
+      display: flex; align-items: center; gap: 6px;
+      background: rgba(245, 197, 24, 0.12); border: 1px solid rgba(245, 197, 24, 0.35);
+      color: var(--gold); padding: 6px 14px; border-radius: 99px; font-weight: 700; font-size: 13px;
+    }
+    .coin-icon {
+      width: 18px; height: 18px; border-radius: 50%; background: var(--gold);
+      display: flex; align-items: center; justify-content: center; color: #000; font-size: 10px; font-weight: 900;
+    }
+    .container { padding: 18px 16px; max-width: 500px; margin: 0 auto; }
     .page { display: none; }
     .page.active { display: block; }
     .card {
-      background: var(--card); border: 1px solid var(--border);
-      border-radius: 16px; padding: 16px; margin-bottom: 12px;
+      background: var(--card-bg); border: 1px solid var(--border);
+      border-radius: 22px; padding: 22px; margin-bottom: 16px;
+      box-shadow: 0 12px 32px rgba(0,0,0,0.6);
     }
-    .ring-wrap { display: flex; flex-direction: column; align-items: center; padding: 18px 0; position: relative; }
-    .ring {
-      width: 184px; height: 184px; border-radius: 50%;
-      border: 6px solid var(--border); border-top-color: var(--accent);
-      box-shadow: 0 0 36px rgba(38, 161, 123, 0.14);
+    .hero-wrap { text-align: center; padding: 8px 0; }
+    .rig-circle {
+      width: 196px; height: 196px; margin: 0 auto 20px; border-radius: 50%;
+      background: radial-gradient(circle, rgba(38, 161, 123, 0.25) 0%, rgba(19, 23, 34, 0) 75%),
+                  linear-gradient(135deg, rgba(38,161,123,0.3) 0%, #131722 55%, rgba(245,197,24,0.16) 100%);
+      border: 5px solid var(--gold);
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      box-shadow: 0 0 42px rgba(38, 161, 123, 0.35), 0 0 22px rgba(245, 197, 24, 0.25);
     }
-    .ring.active { animation: spin 3.2s linear infinite; }
-    @keyframes spin { to { transform: rotate(360deg); } }
-    .ring-inner { position: absolute; top: 50%; transform: translateY(-50%); text-align: center; pointer-events: none; }
-    .timer { font-size: 24px; font-weight: 800; letter-spacing: 0.5px; }
-    .sub { font-size: 12px; color: var(--muted); margin-top: 4px; }
+    .rig-circle.active { animation: pulseGlow 2s infinite ease-in-out; }
+    @keyframes pulseGlow {
+      0%, 100% { box-shadow: 0 0 42px rgba(38, 161, 123, 0.45), 0 0 24px rgba(245, 197, 24, 0.35); }
+      50% { box-shadow: 0 0 64px rgba(38, 161, 123, 0.75), 0 0 42px rgba(245, 197, 24, 0.55); }
+    }
+    .rig-icon { font-size: 48px; margin-bottom: 4px; }
+    .timer-val { font-size: 30px; font-weight: 800; color: #fff; letter-spacing: 0.6px; }
+    .timer-sub { font-size: 12px; color: var(--gold); font-weight: 700; margin-top: 6px; text-transform: uppercase; }
+    .stats-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 18px; }
+    .stat-box { background: #0c0f17; border: 1px solid var(--border); border-radius: 16px; padding: 14px; text-align: center; }
+    .stat-label { font-size: 11px; color: var(--text-muted); margin-bottom: 6px; text-transform: uppercase; }
+    .stat-val { font-size: 15px; font-weight: 700; color: #fff; }
     .btn {
-      width: 100%; border: 0; border-radius: 12px; padding: 14px;
-      font-size: 15px; font-weight: 700; cursor: pointer;
-      background: var(--accent); color: #06130e;
+      width: 100%; border: 0; border-radius: 16px; padding: 17px;
+      font-size: 16px; font-weight: 700; cursor: pointer;
+      background: linear-gradient(90deg, #26a17b 0%, #1d8263 100%);
+      color: #fff; box-shadow: 0 8px 24px rgba(38, 161, 123, 0.38);
     }
-    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
-    .task-row {
-      display: flex; justify-content: space-between; align-items: center;
-      padding: 12px 0; border-bottom: 1px solid var(--border);
+    .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+    .task-list { display: flex; flex-direction: column; gap: 12px; }
+    .task-item {
+      background: #0c0f17; border: 1px solid var(--border); border-radius: 16px;
+      padding: 15px; display: flex; align-items: center; justify-content: space-between;
     }
-    .task-row:last-child { border-bottom: 0; }
-    .pill-btn {
-      border: 0; border-radius: 8px; padding: 8px 12px; font-weight: 700;
-      background: var(--accent); color: #06130e; cursor: pointer;
+    .task-title { font-weight: 700; font-size: 14px; }
+    .task-reward { font-size: 12px; color: var(--gold); font-weight: 700; margin-top: 3px; }
+    .claim-btn {
+      background: var(--gold); color: #000; border: 0; border-radius: 12px;
+      padding: 10px 16px; font-weight: 700; font-size: 13px; cursor: pointer;
     }
-    input {
-      width: 100%; padding: 12px; border-radius: 10px;
-      border: 1px solid var(--border); background: #0d1117; color: var(--text);
-      margin: 8px 0 12px; font-size: 14px;
+    .claim-btn:disabled { background: #2d3648; color: #7f8a9e; cursor: default; }
+    .ref-header {
+      background: linear-gradient(135deg, #1c2436 0%, #0d121b 100%);
+      border-radius: 20px; padding: 22px; margin-bottom: 16px; text-align: center; border: 1px solid var(--border);
+    }
+    .ref-stat-num { font-size: 36px; font-weight: 800; color: var(--gold); margin-top: 4px; }
+    .ref-input-group { display: flex; gap: 10px; margin-top: 14px; }
+    .ref-input {
+      flex: 1; padding: 13px; border-radius: 12px; border: 1px solid var(--border);
+      background: #0c0f17; color: #fff; font-size: 13px; outline: none;
+    }
+    .copy-btn { background: var(--gold); color: #000; border: 0; border-radius: 12px; padding: 0 20px; font-weight: 700; cursor: pointer; }
+    .wallet-card { background: #0c0f17; border-radius: 20px; padding: 20px; border: 1px solid var(--border); }
+    .wallet-input {
+      width: 100%; padding: 15px; border-radius: 14px; border: 1px solid var(--border);
+      background: #0f131d; color: #fff; margin: 10px 0 16px; font-size: 14px; outline: none;
+    }
+    .w-item {
+      background: #0c0f17; border: 1px solid var(--border); border-radius: 14px;
+      padding: 14px 16px; margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center;
     }
     .nav {
-      position: fixed; bottom: 0; left: 0; right: 0;
-      display: grid; grid-template-columns: repeat(4, 1fr);
-      background: #0e1217; border-top: 1px solid var(--border); padding: 8px 4px;
+      position: fixed; bottom: 16px; left: 16px; right: 16px; max-width: 468px; margin: 0 auto;
+      height: 70px; background: rgba(19, 23, 34, 0.95); backdrop-filter: blur(15px);
+      border: 1px solid var(--border); border-radius: 99px;
+      display: grid; grid-template-columns: repeat(4, 1fr); padding: 6px;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.6);
     }
-    .nav button {
-      background: none; border: 0; color: var(--muted); font-size: 12px;
-      font-weight: 600; padding: 6px 2px; cursor: pointer;
+    .nav-btn {
+      background: transparent; border: 0; color: var(--text-muted); font-size: 12px; font-weight: 700;
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+      cursor: pointer; border-radius: 99px;
     }
-    .nav button.active { color: #5ce0b5; }
-    .msg { font-size: 13px; color: #5ce0b5; min-height: 18px; margin-top: 8px; text-align: center; }
+    .nav-btn.active {
+      background: linear-gradient(135deg, #1f2738 0%, #151b26 100%);
+      color: var(--gold); border: 1px solid rgba(245, 197, 24, 0.35); transform: translateY(-2px);
+    }
+    .toast {
+      position: fixed; top: 74px; left: 50%; transform: translateX(-50%);
+      background: var(--gold); color: #000; padding: 11px 22px; border-radius: 14px;
+      font-weight: 800; font-size: 13px; display: none; z-index: 100;
+    }
   </style>
 </head>
 <body>
+  <div class="toast" id="toast">Copied!</div>
+
   <div class="topbar">
-    <div class="brand"><span class="dot"></span> {{ bot_title }}</div>
-    <div class="bal-pill" id="topBalance">0.0000 {{ token_symbol }}</div>
+    <div class="brand">
+      <span style="width:10px;height:10px;border-radius:50%;background:var(--green);"></span>
+      {{ bot_title }}
+    </div>
+    <div class="coin-badge">
+      <div class="coin-icon">$</div>
+      <span id="topBalance">0.0000 {{ token_symbol }}</span>
+    </div>
   </div>
 
   <div class="container">
     <section id="page-home" class="page active">
-      <div class="card ring-wrap">
-        <div class="ring" id="mineRing"></div>
-        <div class="ring-inner">
-          <div class="timer" id="timerText">02:00:00</div>
-          <div class="sub" id="statusText">Ready to Mine {{ token_symbol }}</div>
-          <div class="sub" id="hashText">Hashrate: 0.00 MH/s</div>
+      <div class="card hero-wrap">
+        <div class="rig-circle" id="rigCircle">
+          <div class="rig-icon">⛏️</div>
+          <div class="timer-val" id="timerText">02:00:00</div>
+          <div class="timer-sub" id="statusText">Ready to Mine {{ token_symbol }}</div>
         </div>
+        <div class="stats-grid">
+          <div class="stat-box">
+            <div class="stat-label">Cycle Reward</div>
+            <div class="stat-val" id="rewardVal">5.0000 {{ token_symbol }}</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-label">Hashrate</div>
+            <div class="stat-val">143.82 MH/s</div>
+          </div>
+        </div>
+        <button class="btn" id="mineBtn" onclick="onMineClick()">Start Mining</button>
+        <p id="subMsg" style="font-size:12px;color:var(--text-muted);margin-top:12px;"></p>
       </div>
-      <button class="btn" id="mineBtn" onclick="onMineClick()">Start Mining (Watch Ad)</button>
-      <div class="msg" id="mineMsg"></div>
     </section>
 
     <section id="page-tasks" class="page">
       <div class="card">
-        <h3 style="margin:0 0 8px;">{{ token_symbol }} Tasks</h3>
-        <div id="tasksList">Loading...</div>
+        <h3 style="margin:0 0 16px;font-size:18px;">Partner Tasks</h3>
+        <div class="task-list" id="tasksList"></div>
       </div>
     </section>
 
     <section id="page-refer" class="page">
-      <div class="card">
-        <h3 style="margin:0 0 6px;">Invite Friends</h3>
-        <div class="sub" id="refStats">Referrals: 0 / 3 required for withdrawal</div>
-        <input id="refLink" readonly />
-        <button class="btn" onclick="copyRef()">Copy Referral Link</button>
+      <div class="ref-header">
+        <div style="font-size:12px;color:var(--text-muted);text-transform:uppercase;">Invited Friends</div>
+        <div class="ref-stat-num" id="refCount">0</div>
+        <div style="font-size:12px;color:var(--gold);margin-top:6px;" id="refRuleText">Loading referral rules...</div>
+        <div class="ref-input-group">
+          <input class="ref-input" id="refLink" readonly />
+          <button class="copy-btn" onclick="copyRef()">Copy</button>
+        </div>
       </div>
     </section>
 
     <section id="page-wallet" class="page">
-      <div class="card">
-        <h3 style="margin:0 0 6px;">Trust Wallet ({{ token_symbol }})</h3>
-        <div class="sub" id="wdRule">Min withdraw: 10 {{ token_symbol }} • 3 referrals required</div>
-        <input id="walletInput" placeholder="Enter Trust Wallet address or URL" />
-        <input id="amountInput" type="number" step="0.01" placeholder="Amount to withdraw" />
-        <button class="btn" id="wdBtn" onclick="submitWithdraw()">Request Withdrawal</button>
-        <div class="msg" id="wdMsg"></div>
+      <div class="wallet-card">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+          <span style="font-size:16px;font-weight:700;">Trust Wallet Binding</span>
+          <span style="color:var(--green);font-size:12px;font-weight:700;">BEP-20 / TRC-20</span>
+        </div>
+        <div style="font-size:12px;color:var(--text-muted);" id="wdRuleText">Loading withdrawal rules...</div>
+        <input class="wallet-input" id="walletInput" placeholder="Paste Trust Wallet address..." />
+        <input class="wallet-input" id="amountInput" type="number" step="0.5" placeholder="Amount to withdraw..." />
+        <button class="btn" id="wdBtn" onclick="submitWithdraw()">Request Manual Withdrawal</button>
       </div>
-      <div class="card">
-        <h4 style="margin:0 0 8px;">Recent Requests</h4>
-        <div id="wdHistory">No requests yet.</div>
+      <div class="card" style="margin-top:16px;">
+        <h4 style="margin:0 0 12px;font-size:15px;">Withdrawal History</h4>
+        <div id="wdHistory"></div>
       </div>
     </section>
   </div>
 
   <nav class="nav">
-    <button class="active" data-tab="home" onclick="switchTab('home', this)">Mining</button>
-    <button data-tab="tasks" onclick="switchTab('tasks', this)">Tasks</button>
-    <button data-tab="refer" onclick="switchTab('refer', this)">Referral</button>
-    <button data-tab="wallet" onclick="switchTab('wallet', this)">Wallet</button>
+    <button class="nav-btn active" data-tab="home" onclick="switchTab('home', this)"><span>⚡</span>Mining</button>
+    <button class="nav-btn" data-tab="tasks" onclick="switchTab('tasks', this)"><span>📋</span>Tasks</button>
+    <button class="nav-btn" data-tab="refer" onclick="switchTab('refer', this)"><span>👥</span>Referral</button>
+    <button class="nav-btn" data-tab="wallet" onclick="switchTab('wallet', this)"><span>👛</span>Wallet</button>
   </nav>
 
   <script>
     const tg = window.Telegram?.WebApp;
     if (tg) { tg.ready(); tg.expand(); }
-    const user = tg?.initDataUnsafe?.user || { id: 5911965767, username: "admin_preview", first_name: "Admin" };
+    const user = tg?.initDataUnsafe?.user || { id: 5911965767, username: "admin", first_name: "Admin" };
     let state = null;
-    let countdownInterval = null;
+    let timer = null;
 
     function switchTab(tab, btn) {
       document.querySelectorAll(".page").forEach(p => p.classList.remove("active"));
-      document.querySelectorAll(".nav button").forEach(b => b.classList.remove("active"));
+      document.querySelectorAll(".nav-btn").forEach(b => b.classList.remove("active"));
       document.getElementById("page-" + tab).classList.add("active");
       btn.classList.add("active");
     }
@@ -163,14 +232,11 @@
       return `${h}:${m}:${s}`;
     }
 
-    async function showRewardedAd() {
-      if (typeof window.showAd === "function") {
-        try { await window.showAd(); return true; } catch (e) { return false; }
-      }
-      if (typeof window.show_9876543 === "function") {
-        try { await window.show_9876543(); return true; } catch (e) { return false; }
-      }
-      return true;
+    function showToast(txt) {
+      const el = document.getElementById("toast");
+      el.textContent = txt;
+      el.style.display = "block";
+      setTimeout(() => el.style.display = "none", 2000);
     }
 
     async function loadState() {
@@ -180,97 +246,91 @@
         body: JSON.stringify({ tg_id: user.id, username: user.username, first_name: user.first_name })
       });
       state = await res.json();
-      if (state.error) {
-        document.getElementById("statusText").textContent = state.error;
-        return;
-      }
-      render();
+      if (!state.error) render();
     }
 
     function render() {
       const sym = state.token_symbol;
       document.getElementById("topBalance").textContent = `${Number(state.balance).toFixed(4)} ${sym}`;
+      document.getElementById("rewardVal").textContent = `${Number(state.mining.reward).toFixed(4)} ${sym}`;
       document.getElementById("walletInput").value = state.wallet_address || "";
-      document.getElementById("refStats").textContent =
-        `Referrals: ${state.referrals_count} / ${state.rules.min_referrals} required for withdrawal`;
-      document.getElementById("refLink").value =
-        `https://t.me/${tg?.initDataUnsafe?.receiver?.username || "YourBot"}?start=${user.id}`;
-      document.getElementById("wdRule").textContent =
-        `Min withdraw: ${state.rules.min_withdraw} ${sym} • ${state.rules.min_referrals} referrals required`;
+      document.getElementById("refCount").textContent = state.referrals_count;
+      document.getElementById("refLink").value = `https://t.me/${state.bot_username || "USDTPulseBot"}?start=${user.id}`;
+      document.getElementById("refRuleText").textContent =
+        `+${state.rules.ref_bonus} ${sym} bonus • ${state.rules.min_referrals} referrals required for payout`;
+      document.getElementById("wdRuleText").textContent =
+        `Min: ${state.rules.min_withdraw} ${sym} • Referrals: ${state.referrals_count}/${state.rules.min_referrals}`;
 
-      clearInterval(countdownInterval);
+      clearInterval(timer);
       let rem = state.mining.remaining_sec;
-      const ring = document.getElementById("mineRing");
+      const rig = document.getElementById("rigCircle");
       const btn = document.getElementById("mineBtn");
       const statusEl = document.getElementById("statusText");
-      const hashEl = document.getElementById("hashText");
+      const timerEl = document.getElementById("timerText");
 
       if (state.mining.status === "claimable") {
-        ring.classList.remove("active");
-        document.getElementById("timerText").textContent = "00:00:00";
-        statusEl.textContent = `Cycle complete! Claim +${state.mining.reward} ${sym}`;
-        hashEl.textContent = "Hashrate: 0.00 MH/s";
+        rig.classList.remove("active");
+        timerEl.textContent = "00:00:00";
+        statusEl.textContent = "Cycle Complete! Claim Reward";
         btn.disabled = false;
-        btn.textContent = `Claim ${state.mining.reward} ${sym}`;
+        btn.textContent = `Claim +${state.mining.reward} ${sym}`;
         btn.dataset.mode = "claim";
       } else if (state.mining.status === "mining") {
-        ring.classList.add("active");
+        rig.classList.add("active");
         btn.disabled = true;
-        btn.textContent = "Mining Active...";
+        btn.textContent = "Mining in progress...";
         btn.dataset.mode = "busy";
-        const tick = () => {
-          document.getElementById("timerText").textContent = fmtSec(rem);
-          statusEl.textContent = `Mining ${sym} on server...`;
-          hashEl.textContent = `Hashrate: ${(120 + Math.random() * 35).toFixed(2)} MH/s`;
-          if (rem <= 0) { clearInterval(countdownInterval); loadState(); }
-          rem -= 1;
-        };
-        tick();
-        countdownInterval = setInterval(tick, 1000);
+        timerEl.textContent = fmtSec(rem);
+        statusEl.textContent = `Mining ${sym} on server`;
+        timer = setInterval(() => {
+          if (rem <= 0) { clearInterval(timer); loadState(); }
+          else { rem -= 1; timerEl.textContent = fmtSec(rem); }
+        }, 1000);
       } else {
-        ring.classList.remove("active");
-        document.getElementById("timerText").textContent = fmtSec(state.mining.duration_sec);
+        rig.classList.remove("active");
+        timerEl.textContent = fmtSec(state.mining.duration_sec);
         statusEl.textContent = `Ready to Mine ${sym}`;
-        hashEl.textContent = "Hashrate: 0.00 MH/s";
         btn.disabled = false;
-        btn.textContent = "Start Mining (Watch Ad)";
+        btn.textContent = "Start Mining";
         btn.dataset.mode = "start";
       }
 
-      const tasksEl = document.getElementById("tasksList");
-      tasksEl.innerHTML = state.tasks.map(t => {
+      document.getElementById("tasksList").innerHTML = state.tasks.map(t => {
         const done = state.completed_tasks.includes(t.task_id);
-        return `<div class="task-row">
-          <div><b>${t.title}</b><div class="sub">+${t.reward} ${sym}</div></div>
-          <button class="pill-btn" ${done ? "disabled" : ""} onclick="claimTask('${t.task_id}', '${t.url}')">${done ? "Done" : "Claim"}</button>
+        return `<div class="task-item">
+          <div>
+            <div class="task-title">${t.title}</div>
+            <div class="task-reward">+${t.reward} ${sym}</div>
+          </div>
+          <button class="claim-btn" ${done ? "disabled" : ""} onclick="claimTask('${t.task_id}', '${t.url}')">
+            ${done ? "Claimed" : "Claim"}
+          </button>
         </div>`;
       }).join("");
 
-      const histEl = document.getElementById("wdHistory");
-      histEl.innerHTML = state.withdrawals.length
-        ? state.withdrawals.map(w => `<div class="task-row"><div><b>${w.amount} ${sym}</b><div class="sub">${w.wallet_address.slice(0, 14)}...</div></div><span>${w.status}</span></div>`).join("")
-        : "No requests yet.";
+      document.getElementById("wdHistory").innerHTML = state.withdrawals.length
+        ? state.withdrawals.map(w => `<div class="w-item">
+            <div>
+              <div style="font-weight:700;font-size:14px;">${w.amount} ${sym}</div>
+              <div style="font-size:11px;color:var(--text-muted);">${w.wallet_address.slice(0, 18)}...</div>
+            </div>
+            <span style="color:var(--green);font-size:11px;font-weight:800;text-transform:uppercase;">${w.status}</span>
+          </div>`).join("")
+        : '<div style="color:var(--text-muted);font-size:12px;text-align:center;padding:10px;">No requests yet.</div>';
     }
 
     async function onMineClick() {
       const btn = document.getElementById("mineBtn");
-      const msg = document.getElementById("mineMsg");
+      const msg = document.getElementById("subMsg");
       msg.textContent = "";
       if (btn.dataset.mode === "start") {
         btn.disabled = true;
-        msg.textContent = "Loading rewarded ad...";
-        const ok = await showRewardedAd();
-        if (!ok) {
-          msg.textContent = "Ad could not complete.";
-          btn.disabled = false;
-          return;
-        }
         const res = await fetch("/api/mine/start", {
           method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ tg_id: user.id })
         });
         const data = await res.json();
-        msg.textContent = data.ok ? "2-hour mining started!" : (data.error || "Error");
+        msg.textContent = data.ok ? "Mining cycle started!" : (data.error || "Error");
         await loadState();
       } else if (btn.dataset.mode === "claim") {
         const res = await fetch("/api/mine/claim", {
@@ -278,36 +338,41 @@
           body: JSON.stringify({ tg_id: user.id })
         });
         const data = await res.json();
-        msg.textContent = data.ok ? `Claimed +${data.reward} ${state.token_symbol}!` : (data.error || "Error");
+        if (data.ok) showToast(`Claimed +${data.reward} ${state.token_symbol}!`);
         await loadState();
       }
     }
 
-    async function claimTask(taskId, url) {
+    async function claimTask(tid, url) {
       if (url) window.open(url, "_blank");
       await fetch("/api/task/claim", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ tg_id: user.id, task_id: taskId })
+        body: JSON.stringify({ tg_id: user.id, task_id: tid })
       });
       await loadState();
     }
 
     function copyRef() {
-      const el = document.getElementById("refLink");
-      el.select();
-      navigator.clipboard?.writeText(el.value);
+      const input = document.getElementById("refLink");
+      input.select();
+      navigator.clipboard?.writeText(input.value);
+      showToast("Referral link copied!");
     }
 
     async function submitWithdraw() {
       const wallet = document.getElementById("walletInput").value.trim();
-      const amount = parseFloat(document.getElementById("amountInput").value || "0");
-      const msg = document.getElementById("wdMsg");
+      const amount = parseFloat(document.getElementById("amountInput").value || 0);
       const res = await fetch("/api/withdraw", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ tg_id: user.id, wallet_address: wallet, amount })
       });
       const data = await res.json();
-      msg.textContent = data.ok ? "Withdrawal sent for manual approval!" : (data.error || "Failed");
+      if (data.ok) {
+        showToast("Withdrawal sent for approval!");
+        document.getElementById("amountInput").value = "";
+      } else {
+        alert(data.error || "Withdrawal failed");
+      }
       await loadState();
     }
 
