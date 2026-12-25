@@ -194,6 +194,23 @@
 <body>
   <div class="toast" id="toast">Done!</div>
 
+  <div id="entryGate" style="display:none;position:fixed;inset:0;z-index:90;background:rgba(8,15,28,0.96);backdrop-filter:blur(12px);padding:20px;align-items:center;justify-content:center;">
+    <div class="card" style="max-width:400px;width:100%;text-align:center;margin:0;">
+      <div style="font-size:34px;margin-bottom:8px;">🔒</div>
+      <div style="font-size:18px;font-weight:900;margin-bottom:6px;">Join Channel First</div>
+      <div id="entryGateText" style="font-size:13px;color:var(--muted);margin-bottom:14px;">
+        Continue karne se pehle @DropAlertsIn join karo, phir verify dabao.
+      </div>
+      <a id="entryJoinBtn" href="https://t.me/DropAlertsIn" target="_blank" class="btn" style="display:block;text-decoration:none;margin-bottom:10px;">
+        1. Join @DropAlertsIn
+      </a>
+      <button class="copy-btn" style="width:100%;padding:14px;" onclick="verifyEntryGate()">
+        2. Verify &amp; Enter
+      </button>
+      <div id="entryGateErr" style="font-size:12px;color:#fca5a5;margin-top:10px;"></div>
+    </div>
+  </div>
+
   <header class="topbar">
     <div class="brand"><span class="brand-dot"></span>{{ bot_title }}</div>
     <div class="balance-pill" id="topBalance">0.00 {{ token_symbol }}</div>
@@ -227,7 +244,6 @@
         <button class="btn" id="mineBtn" onclick="onMineClick()">Start Mining</button>
         <p id="subMsg" style="font-size:12px;color:var(--muted);margin:10px 0 0;"></p>
 
-        <!-- Start Mining के अंदर वाला join + verify gate -->
         <div class="mine-gate" id="mineChannelGate">
           <div style="font-size:14px;font-weight:800;color:var(--gold);margin-bottom:6px;">Channel Join Required</div>
           <div id="mineGateText" style="font-size:12px;color:var(--muted);margin-bottom:12px;"></div>
@@ -348,6 +364,36 @@
       return `https://t.me/${clean || "DropAlertsIn"}`;
     }
 
+    function enforceEntryGate() {
+      const reqCh = (state?.rules?.required_channel || "").trim();
+      const verified = state?.channel_verified === true;
+      const gate = document.getElementById("entryGate");
+      if (reqCh && !verified) {
+        const clean = reqCh.replace(/^@/, "");
+        document.getElementById("entryJoinBtn").href = `https://t.me/${clean}`;
+        document.getElementById("entryJoinBtn").textContent = `1. Join ${reqCh}`;
+        document.getElementById("entryGateText").textContent =
+          `App aur mining unlock karne ke liye pehle ${reqCh} join karo.`;
+        gate.style.display = "flex";
+      } else {
+        gate.style.display = "none";
+      }
+    }
+
+    async function verifyEntryGate() {
+      const errEl = document.getElementById("entryGateErr");
+      errEl.textContent = "Checking membership...";
+      await loadState();
+      if (state?.channel_verified !== true) {
+        errEl.textContent = state?.channel_check_error
+          ? "Bot channel me admin nahi hai ya check fail hua."
+          : "Abhi join nahi dikh raha. Channel join karke dobara Verify dabao.";
+      } else {
+        errEl.textContent = "";
+        showToast("Verified! Welcome.");
+      }
+    }
+
     function openMineGate(reqCh, errText) {
       const ch = reqCh || state?.rules?.required_channel || "@DropAlertsIn";
       document.getElementById("mineGateText").textContent = `Pehle ${ch} join karo, phir verify karke mining start hogi.`;
@@ -466,9 +512,10 @@
         btn.dataset.mode = "start";
       }
 
-      if (state.channel_verified !== false) {
+      if (state.channel_verified === true) {
         hideMineGate();
       }
+      enforceEntryGate();
 
       const taskHtml = (state.tasks || []).map(t => {
         const done = (state.completed_tasks || []).includes(t.task_id);
@@ -524,6 +571,7 @@
       const data = await res.json();
       if (res.status === 403 && data.code === "CHANNEL_REQUIRED") {
         openMineGate(data.required_channel, data.error);
+        enforceEntryGate();
         btn.disabled = false;
         return;
       }
@@ -535,7 +583,7 @@
     async function verifyAndStartMining() {
       document.getElementById("mineGateErr").textContent = "Checking membership...";
       await loadState();
-      if (state && state.channel_verified === false) {
+      if (state && state.channel_verified !== true) {
         openMineGate(state.rules?.required_channel, "Abhi join nahi dikh raha. Join karke dobara Verify dabao.");
         return;
       }
@@ -548,9 +596,9 @@
       const msg = document.getElementById("subMsg");
       msg.textContent = "";
       if (btn.dataset.mode === "start") {
-        const reqCh = (state?.rules?.required_channel || "").trim();
-        if (reqCh && state?.channel_verified === false) {
-          openMineGate(reqCh);
+        if (state?.channel_verified !== true) {
+          enforceEntryGate();
+          openMineGate(state?.rules?.required_channel);
           return;
         }
         await startMiningRequest();
@@ -578,6 +626,7 @@
       const data = await res.json();
       if (res.status === 403 && data.code === "CHANNEL_REQUIRED") {
         jumpTab("home");
+        enforceEntryGate();
         openMineGate(data.required_channel, data.error);
         return;
       }
