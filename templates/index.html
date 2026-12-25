@@ -199,7 +199,7 @@
       <div style="font-size:34px;margin-bottom:8px;">🔒</div>
       <div style="font-size:18px;font-weight:900;margin-bottom:6px;">Join Channel First</div>
       <div id="entryGateText" style="font-size:13px;color:var(--muted);margin-bottom:14px;">
-        Continue karne se pehle @DropAlertsIn join karo, phir verify dabao.
+        Please join @DropAlertsIn before continuing, then verify your membership.
       </div>
       <a id="entryJoinBtn" href="https://t.me/DropAlertsIn" target="_blank" class="btn" style="display:block;text-decoration:none;margin-bottom:10px;">
         1. Join @DropAlertsIn
@@ -373,7 +373,7 @@
         document.getElementById("entryJoinBtn").href = `https://t.me/${clean}`;
         document.getElementById("entryJoinBtn").textContent = `1. Join ${reqCh}`;
         document.getElementById("entryGateText").textContent =
-          `App aur mining unlock karne ke liye pehle ${reqCh} join karo.`;
+          `Please join ${reqCh} to unlock the app and start mining.`;
         gate.style.display = "flex";
       } else {
         gate.style.display = "none";
@@ -386,8 +386,8 @@
       await loadState();
       if (state?.channel_verified !== true) {
         errEl.textContent = state?.channel_check_error
-          ? "Bot channel me admin nahi hai ya check fail hua."
-          : "Abhi join nahi dikh raha. Channel join karke dobara Verify dabao.";
+          ? "Bot is not an admin in the channel or verification failed."
+          : "Membership not detected yet. Join the channel and tap Verify again.";
       } else {
         errEl.textContent = "";
         showToast("Verified! Welcome.");
@@ -396,7 +396,7 @@
 
     function openMineGate(reqCh, errText) {
       const ch = reqCh || state?.rules?.required_channel || "@DropAlertsIn";
-      document.getElementById("mineGateText").textContent = `Pehle ${ch} join karo, phir verify karke mining start hogi.`;
+      document.getElementById("mineGateText").textContent = `Join ${ch} first, then verify to start mining.`;
       document.getElementById("mineGateJoinLink").href = getChannelUrl(ch);
       document.getElementById("mineGateErr").textContent = errText || "";
       document.getElementById("mineChannelGate").style.display = "block";
@@ -584,7 +584,7 @@
       document.getElementById("mineGateErr").textContent = "Checking membership...";
       await loadState();
       if (state && state.channel_verified !== true) {
-        openMineGate(state.rules?.required_channel, "Abhi join nahi dikh raha. Join karke dobara Verify dabao.");
+        openMineGate(state.rules?.required_channel, "Membership not detected yet. Join the channel and tap Verify again.");
         return;
       }
       hideMineGate();
