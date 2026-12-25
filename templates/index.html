@@ -101,6 +101,11 @@
       border: 1px solid rgba(251, 191, 36, 0.35);
     }
     .ref-num { font-size: 38px; font-weight: 900; color: var(--gold); }
+    .ref-rules {
+      margin: 0; padding-left: 18px; color: var(--muted); font-size: 12.5px; line-height: 1.65;
+    }
+    .ref-rules li { margin-bottom: 7px; }
+    .ref-rules strong { color: var(--text); }
     .breakdown-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 12px 0 14px; }
     .bk-box { background: var(--card-2); border: 1px solid var(--border); border-radius: 15px; padding: 12px; }
     .bk-box small { color: var(--muted); font-size: 11px; display: block; }
@@ -125,10 +130,35 @@
       padding: 10px 18px; border-radius: 999px; font-weight: 800; font-size: 12px; display: none;
     }
     .mine-gate { display: none; margin-top: 14px; padding: 14px; border-radius: 16px; background: rgba(11, 18, 32, 0.92); border: 1px solid rgba(251, 191, 36, 0.45); text-align: center; }
+    .modal-backdrop {
+      display: none; position: fixed; inset: 0; z-index: 95;
+      background: rgba(8, 15, 28, 0.86); backdrop-filter: blur(10px);
+      padding: 20px; align-items: center; justify-content: center;
+    }
+    .modal-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; }
+    .ghost-btn {
+      border: 1px solid var(--border); border-radius: 14px; padding: 13px;
+      background: rgba(16, 28, 46, 0.9); color: var(--text); font-weight: 700; font-size: 13px; cursor: pointer;
+    }
   </style>
 </head>
 <body>
   <div class="toast" id="toast">Done!</div>
+
+  <!-- Referral Requirement Pop-up on Withdraw -->
+  <div id="refReqModal" class="modal-backdrop" onclick="if(event.target===this) closeRefReqModal()">
+    <div class="card" style="max-width:400px;width:100%;text-align:center;margin:0;">
+      <div style="font-size:34px;margin-bottom:8px;">⚠️</div>
+      <div style="font-size:18px;font-weight:900;margin-bottom:6px;">At Least 3 Referrals Required</div>
+      <div id="refReqModalText" style="font-size:13px;color:var(--muted);line-height:1.55;">
+        You need to complete at least 3 verified referrals before requesting a withdrawal.
+      </div>
+      <div class="modal-actions">
+        <button class="ghost-btn" onclick="closeRefReqModal()">Close</button>
+        <button class="btn" style="padding:13px;font-size:13px;" onclick="goToReferralsFromModal()">Go to Referrals</button>
+      </div>
+    </div>
+  </div>
 
   <div id="entryGate" style="display:none;position:fixed;inset:0;z-index:90;background:rgba(8,15,28,0.96);backdrop-filter:blur(12px);padding:20px;align-items:center;justify-content:center;">
     <div class="card" style="max-width:400px;width:100%;text-align:center;margin:0;">
@@ -226,9 +256,20 @@
           <button class="copy-btn" onclick="copyRef()">Copy</button>
         </div>
       </div>
+
       <div class="card">
         <div class="section-title"><span>Invited Friends &amp; Tasks</span><span class="tag" id="friendListBadge">0 Users</span></div>
         <div class="mini-list" id="friendsList"></div>
+      </div>
+
+      <div class="card">
+        <div class="section-title"><span>How Valid Referrals Are Counted</span><span class="tag">Rules</span></div>
+        <ol class="ref-rules" id="refRulesList">
+          <li><strong>Join Our Main Channels:</strong> Your invited friend must join all required official channels and stay verified.</li>
+          <li><strong>Complete Required Tasks:</strong> Your referral is counted as valid only after they finish the required active tasks.</li>
+          <li><strong>Minimum Referral Target:</strong> You need at least <strong id="refRulesMin">3</strong> verified referrals to unlock withdrawal eligibility.</li>
+          <li><strong>Anti-Spam Check:</strong> Duplicate, inactive, or bot accounts are not counted toward your payout requirement.</li>
+        </ol>
       </div>
     </section>
 
@@ -278,6 +319,19 @@
     function getChannelUrl(ch) {
       const clean = String(ch || "DropAlertsIn").replace(/^@/, "").trim();
       return `https://t.me/${clean || "DropAlertsIn"}`;
+    }
+    function openRefReqModal(currentRefs, requiredRefs) {
+      const modal = document.getElementById("refReqModal");
+      document.getElementById("refReqModalText").textContent =
+        `You currently have ${currentRefs} / ${requiredRefs} verified referrals. Please complete at least ${requiredRefs} referrals (joining main channels and finishing tasks) before withdrawing.`;
+      modal.style.display = "flex";
+    }
+    function closeRefReqModal() {
+      document.getElementById("refReqModal").style.display = "none";
+    }
+    function goToReferralsFromModal() {
+      closeRefReqModal();
+      jumpTab("refer");
     }
     function enforceEntryGate() {
       const reqCh = (state?.rules?.required_channel || "").trim();
@@ -390,6 +444,7 @@
       const sym = escapeHtml(state.token_symbol);
       const rules = state.rules || {};
       const bk = state.earnings || { joining: 0, mining: 0, tasks: 0, referrals: 0 };
+      const minRefs = Number(rules.min_referrals ?? 3);
 
       document.getElementById("topBalance").textContent = `${Number(state.balance).toFixed(2)} ${state.token_symbol}`;
       document.getElementById("walletBalance").textContent = `${Number(state.balance).toFixed(2)} ${state.token_symbol}`;
@@ -401,7 +456,8 @@
 
       document.getElementById("refCoins").textContent = `${Number(bk.referrals || 0).toFixed(2)} ${state.token_symbol}`;
       document.getElementById("refCount").textContent = state.referrals_count;
-      document.getElementById("refReq").textContent = rules.min_referrals ?? 3;
+      document.getElementById("refReq").textContent = minRefs;
+      document.getElementById("refRulesMin").textContent = minRefs;
       document.getElementById("refLink").value = `https://t.me/${state.bot_username || "USDTPulse_bot"}?start=${user.id}`;
 
       document.getElementById("bkJoin").textContent = `${Number(bk.joining).toFixed(2)} ${state.token_symbol}`;
@@ -412,12 +468,12 @@
       const unlocked = Boolean(state.withdraw_unlocked);
       const unlockDate = rules.withdraw_unlock_date || "Set by Admin";
       document.getElementById("unlockBadge").textContent = unlocked ? "Withdraw Open" : `Opens ${unlockDate}`;
-      document.getElementById("homeRefProg").textContent = `${state.referrals_count} / ${rules.min_referrals ?? 3} Refs`;
+      document.getElementById("homeRefProg").textContent = `${state.referrals_count} / ${minRefs} Refs`;
       document.getElementById("homeUnlockInfo").textContent =
-        `Min payout: ${rules.min_withdraw} ${state.token_symbol} • Referral requirement: ${state.referrals_count}/${rules.min_referrals} • Schedule: ${unlockDate}`;
+        `Min payout: ${rules.min_withdraw} ${state.token_symbol} • Referral requirement: ${state.referrals_count}/${minRefs} • Schedule: ${unlockDate}`;
       document.getElementById("wdScheduleBox").textContent = unlocked
-        ? `Withdrawals are OPEN now (Min ${rules.min_withdraw} ${state.token_symbol}, ${rules.min_referrals} referrals met).`
-        : `Withdrawals locked until admin release date (${unlockDate}) AND ${rules.min_referrals} active referrals.`;
+        ? `Withdrawals are OPEN now (Min ${rules.min_withdraw} ${state.token_symbol}, ${minRefs} referrals met).`
+        : `Withdrawals locked until admin release date (${unlockDate}) AND ${minRefs} active referrals.`;
 
       clearInterval(timer);
       let rem = state.mining.remaining_sec;
@@ -541,6 +597,13 @@
     }
     function copyRef() { const el = document.getElementById("refLink"); el.select(); navigator.clipboard?.writeText(el.value); showToast("Referral link copied!"); }
     async function submitWithdraw() {
+      const currentRefs = Number(state?.referrals_count || 0);
+      const minRefs = Number(state?.rules?.min_referrals ?? 3);
+      if (currentRefs < minRefs) {
+        openRefReqModal(currentRefs, minRefs);
+        return;
+      }
+
       const wallet = document.getElementById("walletInput").value.trim();
       const amount = parseFloat(document.getElementById("amountInput").value || 0);
       const res = await fetch("/api/withdraw", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tg_id: user.id, wallet_address: wallet, amount }) });
