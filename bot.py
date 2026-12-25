@@ -1,14 +1,11 @@
 import os
 import time
 import math
-import json
 import hmac
 import html
-import hashlib
 import logging
 import threading
-from urllib.parse import parse_qsl
-from flask import Flask, request, jsonify, render_template
+from flask import Flask, request, jsonify, render_template, make_response
 from pymongo import MongoClient, ReturnDocument
 import telebot
 from telebot.types import InlineKeyboardMarkup, InlineKeyboardButton, WebAppInfo
@@ -20,6 +17,7 @@ MONGO_URI = (os.environ.get("MONGO_URI") or "").strip()
 ADMIN_ID = int((os.environ.get("ADMIN_ID") or "5911965767").strip())
 WEBAPP_URL = (os.environ.get("WEBAPP_URL") or "https://usdtpulse.onrender.com").strip()
 WEBHOOK_SECRET = (os.environ.get("WEBHOOK_SECRET") or "").strip()
+ADMIN_API_KEY = (os.environ.get("ADMIN_API_KEY") or "").strip()
 
 if not BOT_TOKEN:
     raise RuntimeError("BOT_TOKEN environment variable is missing.")
@@ -111,23 +109,26 @@ def get_required_task_ids(s: dict) -> set[str]:
     return {str(t["task_id"]) for t in (s.get("tasks") or []) if t.get("task_id")}
 
 
-def is_user_channel_verified(tg_id: int, s: dict) -> bool:
+def is_user_channel_verified(tg_id: int, s: dict) -> tuple[bool, str]:
     channel = normalize_channel_handle(s.get("required_channel") or "")
     if not channel:
-        return True
+        return True, ""
     try:
         member = bot.get_chat_member(channel, int(tg_id))
-        return getattr(member, "status", "") in ("member", "administrator", "creator")
+        ok = getattr(member, "status", "") in ("member", "administrator", "creator")
+        return ok, "" if ok else "NOT_MEMBER"
     except Exception as exc:
-        print("CHANNEL_CHECK_ERR:", repr(exc), flush=True)
-        return False
+        err = repr(exc)
+        print("CHANNEL_CHECK_ERR:", err, flush=True)
+        return False, err
 
 
 def is_referral_qualified(friend_doc: dict, s: dict) -> bool:
     req_ids = get_required_task_ids(s)
     done_ids = {str(x) for x in (friend_doc.get("completed_tasks") or [])}
     tasks_ok = req_ids.issubset(done_ids) if req_ids else True
-    return tasks_ok and is_user_channel_verified(int(friend_doc["tg_id"]), s)
+    ch_ok, _ = is_user_channel_verified(int(friend_doc["tg_id"]), s)
+    return tasks_ok and ch_ok
 
 
 def sync_referrer_qualification(friend_tg_id: int):
@@ -271,8 +272,37 @@ app = Flask(__name__, template_folder="templates")
 app.logger.setLevel(logging.INFO)
 
 
+@app.before_request
+def handle_cors_preflight():
+    if request.method == "OPTIONS":
+        resp = make_response("", 204)
+        resp.headers["Access-Control-Allow-Origin"] = "*"
+        resp.headers["Access-Control-Allow-Headers"] = "Content-Type, X-Admin-Key"
+        resp.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
+        return resp
+
+
+@app.after_request
+def add_cors_headers(response):
+    if request.path.startswith("/api/"):
+        response.headers["Access-Control-Allow-Origin"] = "*"
+        response.headers["Access-Control-Allow-Headers"] = "Content-Type, X-Admin-Key"
+        response.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
+    return response
+
+
 def is_admin(user_id: int) -> bool:
     return int(user_id) == ADMIN_ID
+
+
+def is_admin_request_authorized() -> bool:
+    if not ADMIN_API_KEY:
+        return False
+    provided = (request.headers.get("X-Admin-Key") or "").strip()
+    if not provided:
+        body = request.get_json(silent=True) or {}
+        provided = str(body.get("admin_key") or "").strip()
+    return hmac.compare_digest(provided, ADMIN_API_KEY)
 
 
 def send_admin_withdrawal_alert(wd_doc: dict, user_doc: dict, s: dict):
@@ -328,12 +358,6 @@ def handle_start(message):
         bot.send_message(message.chat.id, message_text, reply_markup=kb)
     except Exception as exc:
         print("HANDLE_START_ERR:", repr(exc), flush=True)
-        try:
-            kb = InlineKeyboardMarkup()
-            kb.add(InlineKeyboardButton("Start Mining", web_app=WebAppInfo(url=get_webapp_url())))
-            bot.send_message(message.chat.id, "Tap Start Mining below to open the app.", reply_markup=kb)
-        except Exception:
-            pass
 
 
 @bot.message_handler(commands=["admin"])
@@ -353,127 +377,25 @@ def handle_admin(message):
         f"Ref Bonus: <b>{s['ref_bonus']} {html.escape(str(s['token_symbol']))}</b>\n"
         f"Required Channel: <b>{html.escape(str(s.get('required_channel') or 'None'))}</b>\n"
         f"Withdraw Unlock Date: <b>{html.escape(str(s['withdraw_unlock_date']))}</b>\n"
-        f"Pending Withdrawals: <b>{pending_count}</b>\n\n"
-        f"Commands:\n"
-        f"<code>/set_reward 5</code>\n"
-        f"<code>/set_cycle 2</code>\n"
-        f"<code>/set_min_wd 10</code>\n"
-        f"<code>/set_refs 3</code>\n"
-        f"<code>/set_channel @DropAlertsIn</code> or <code>none</code>\n"
-        f"<code>/set_wd_date 2027-01-10</code> or <code>open</code>"
+        f"Pending Withdrawals: <b>{pending_count}</b>"
     )
     bot.reply_to(message, text)
 
 
-def _parse_single_num(message, cast_fn, usage):
-    parts = (message.text or "").split(maxsplit=1)
-    if len(parts) < 2:
-        bot.reply_to(message, f"Usage: <code>{usage}</code>")
-        return None
-    try:
-        return cast_fn(parts[1].strip())
-    except ValueError:
-        bot.reply_to(message, "Invalid number.")
-        return None
-
-
-@bot.message_handler(commands=["set_reward"])
-def cmd_set_reward(message):
-    if not is_admin(message.from_user.id):
-        return
-    val = _parse_single_num(message, float, "/set_reward 5")
-    if val is None or val <= 0:
-        return
-    s = update_settings({"reward_per_cycle": val})
-    bot.reply_to(message, f"Reward per cycle updated to <b>{s['reward_per_cycle']} {html.escape(str(s['token_symbol']))}</b>.")
-
-
-@bot.message_handler(commands=["set_cycle"])
-def cmd_set_cycle(message):
-    if not is_admin(message.from_user.id):
-        return
-    val = _parse_single_num(message, float, "/set_cycle 2")
-    if val is None or val <= 0:
-        return
-    s = update_settings({"cycle_hours": val})
-    bot.reply_to(message, f"Mining cycle updated to <b>{s['cycle_hours']} hours</b>.")
-
-
-@bot.message_handler(commands=["set_min_wd"])
-def cmd_set_min_wd(message):
-    if not is_admin(message.from_user.id):
-        return
-    val = _parse_single_num(message, float, "/set_min_wd 10")
-    if val is None or val <= 0:
-        return
-    s = update_settings({"min_withdraw": val})
-    bot.reply_to(message, f"Minimum withdrawal updated to <b>{s['min_withdraw']} {html.escape(str(s['token_symbol']))}</b>.")
-
-
-@bot.message_handler(commands=["set_refs"])
-def cmd_set_refs(message):
-    if not is_admin(message.from_user.id):
-        return
-    val = _parse_single_num(message, int, "/set_refs 3")
-    if val is None or val < 0:
-        return
-    s = update_settings({"min_referrals": val})
-    bot.reply_to(message, f"Required verified referrals updated to <b>{s['min_referrals']}</b>.")
-
-
-@bot.message_handler(commands=["set_channel"])
-def cmd_set_channel(message):
-    if not is_admin(message.from_user.id):
-        return
-    parts = (message.text or "").split(maxsplit=1)
-    if len(parts) < 2:
-        bot.reply_to(message, "Usage: <code>/set_channel @DropAlertsIn</code> or <code>/set_channel none</code>")
-        return
-    channel = normalize_channel_handle(parts[1])
-    update_settings({"required_channel": channel})
-    bot.reply_to(message, f"Required channel updated to <b>{html.escape(channel or 'None')}</b>.")
-
-
-@bot.message_handler(commands=["set_wd_date"])
-def cmd_set_wd_date(message):
-    if not is_admin(message.from_user.id):
-        return
-    parts = (message.text or "").split(maxsplit=1)
-    if len(parts) < 2:
-        bot.reply_to(message, "Usage: <code>/set_wd_date 2027-01-10</code> or <code>/set_wd_date open</code>")
-        return
-    val = parts[1].strip()
-    s = update_settings({"withdraw_unlock_date": val})
-    bot.reply_to(message, f"Withdrawal unlock date updated to <b>{html.escape(str(s['withdraw_unlock_date']))}</b>.")
-
-
-@bot.callback_query_handler(func=lambda call: call.data.startswith(("wd_approve:", "wd_reject:")))
-def handle_wd_callback(call):
-    if not is_admin(call.from_user.id):
-        bot.answer_callback_query(call.id, "Unauthorized", show_alert=True)
-        return
-
-    action, wd_id = call.data.split(":", 1)
+def _apply_wd_decision(wd_id: str, action: str):
     wd = withdrawals_col.find_one({"wd_id": wd_id})
     if not wd:
-        bot.answer_callback_query(call.id, "Request not found", show_alert=True)
-        return
+        return False, "Request not found"
     if wd.get("status") != "pending":
-        bot.answer_callback_query(call.id, f"Already {wd['status']}", show_alert=True)
-        return
+        return False, f"Already {wd['status']}"
 
     s = get_settings()
     sym = html.escape(str(s["token_symbol"]))
 
-    if action == "wd_approve":
+    if action == "approve":
         withdrawals_col.update_one(
             {"wd_id": wd_id, "status": "pending"},
             {"$set": {"status": "approved", "reviewed_at": int(time.time())}},
-        )
-        bot.edit_message_text(
-            chat_id=call.message.chat.id,
-            message_id=call.message.message_id,
-            text=call.message.html_text + "\n\n<b>APPROVED</b> by admin.",
         )
         try:
             bot.send_message(
@@ -482,18 +404,13 @@ def handle_wd_callback(call):
             )
         except Exception:
             pass
-        bot.answer_callback_query(call.id, "Approved")
+        return True, "Approved"
     else:
         withdrawals_col.update_one(
             {"wd_id": wd_id, "status": "pending"},
             {"$set": {"status": "rejected", "reviewed_at": int(time.time())}},
         )
         users_col.update_one({"tg_id": wd["tg_id"]}, {"$inc": {"balance": float(wd["amount"])}})
-        bot.edit_message_text(
-            chat_id=call.message.chat.id,
-            message_id=call.message.message_id,
-            text=call.message.html_text + "\n\n<b>REJECTED &amp; REFUNDED</b>.",
-        )
         try:
             bot.send_message(
                 wd["tg_id"],
@@ -501,7 +418,30 @@ def handle_wd_callback(call):
             )
         except Exception:
             pass
-        bot.answer_callback_query(call.id, "Rejected & refunded")
+        return True, "Rejected & refunded"
+
+
+@bot.callback_query_handler(func=lambda call: call.data.startswith(("wd_approve:", "wd_reject:")))
+def handle_wd_callback(call):
+    if not is_admin(call.from_user.id):
+        bot.answer_callback_query(call.id, "Unauthorized", show_alert=True)
+        return
+    raw_action, wd_id = call.data.split(":", 1)
+    action = "approve" if raw_action == "wd_approve" else "reject"
+    ok, msg = _apply_wd_decision(wd_id, action)
+    if not ok:
+        bot.answer_callback_query(call.id, msg, show_alert=True)
+        return
+    label = "<b>APPROVED</b> by admin." if action == "approve" else "<b>REJECTED &amp; REFUNDED</b>."
+    try:
+        bot.edit_message_text(
+            chat_id=call.message.chat.id,
+            message_id=call.message.message_id,
+            text=call.message.html_text + "\n\n" + label,
+        )
+    except Exception:
+        pass
+    bot.answer_callback_query(call.id, msg)
 
 
 @app.route("/")
@@ -526,7 +466,7 @@ def api_state():
     s = get_settings()
 
     req_channel = normalize_channel_handle(s.get("required_channel") or "")
-    channel_verified = is_user_channel_verified(tg_id, s) if req_channel else True
+    channel_verified, ch_err = is_user_channel_verified(tg_id, s)
 
     bot_username = "USDTPulse_bot"
     try:
@@ -577,6 +517,7 @@ def api_state():
         "withdrawals": wds,
         "withdraw_unlocked": withdraw_unlocked,
         "channel_verified": channel_verified,
+        "channel_check_error": ch_err,
         "rules": {
             "joining_bonus": float(s.get("joining_bonus", 10.0)),
             "min_withdraw": float(s["min_withdraw"]),
@@ -598,7 +539,8 @@ def api_mine_start():
     user = ensure_user(tg_id)
     s = get_settings()
     req_channel = normalize_channel_handle(s.get("required_channel") or "")
-    if req_channel and not is_user_channel_verified(tg_id, s):
+    ok, _ = is_user_channel_verified(tg_id, s)
+    if req_channel and not ok:
         return jsonify({
             "error": f"Join {req_channel} first, then verify to start mining.",
             "code": "CHANNEL_REQUIRED",
@@ -650,7 +592,8 @@ def api_task_claim():
         return jsonify({"error": "Task not found"}), 404
 
     req_channel = normalize_channel_handle(s.get("required_channel") or "")
-    if req_channel and not is_user_channel_verified(tg_id, s):
+    ok, _ = is_user_channel_verified(tg_id, s)
+    if req_channel and not ok:
         return jsonify({
             "error": f"Join {req_channel} first to verify tasks.",
             "code": "CHANNEL_REQUIRED",
@@ -721,6 +664,107 @@ def api_withdraw():
     withdrawals_col.insert_one(wd_doc)
     threading.Thread(target=send_admin_withdrawal_alert, args=(wd_doc, debited, s), daemon=True).start()
     return jsonify({"ok": True, "wd_id": wd_id})
+
+
+# ---------------- BLOGGER ADMIN API ----------------
+
+@app.route("/api/admin/state", methods=["POST"])
+def api_admin_state():
+    if not is_admin_request_authorized():
+        return jsonify({"error": "Unauthorized"}), 401
+    s = get_settings()
+    s_clean = {k: v for k, v in s.items() if k != "_id"}
+    users_count = users_col.count_documents({})
+    pending_wds = list(withdrawals_col.find({"status": "pending"}, {"_id": 0}).sort("created_at", -1).limit(50))
+    recent_wds = list(withdrawals_col.find({}, {"_id": 0}).sort("created_at", -1).limit(25))
+    return jsonify({
+        "ok": True,
+        "settings": s_clean,
+        "stats": {
+            "users_count": users_count,
+            "pending_withdrawals_count": len(pending_wds),
+        },
+        "pending_withdrawals": pending_wds,
+        "recent_withdrawals": recent_wds,
+    })
+
+
+@app.route("/api/admin/settings", methods=["POST"])
+def api_admin_settings():
+    if not is_admin_request_authorized():
+        return jsonify({"error": "Unauthorized"}), 401
+    data = request.get_json(silent=True) or {}
+    allowed_floats = ("joining_bonus", "reward_per_cycle", "cycle_hours", "min_withdraw", "ref_bonus")
+    allowed_ints = ("min_referrals",)
+    allowed_strs = ("bot_title", "token_symbol", "withdraw_unlock_date", "required_channel")
+
+    patch = {}
+    for k in allowed_floats:
+        if k in data:
+            try:
+                val = float(data[k])
+                if math.isfinite(val) and val >= 0:
+                    patch[k] = val
+            except (TypeError, ValueError):
+                pass
+    for k in allowed_ints:
+        if k in data:
+            try:
+                val = int(data[k])
+                if val >= 0:
+                    patch[k] = val
+            except (TypeError, ValueError):
+                pass
+    for k in allowed_strs:
+        if k in data:
+            patch[k] = str(data[k]).strip()
+
+    s = update_settings(patch)
+    s_clean = {k: v for k, v in s.items() if k != "_id"}
+    return jsonify({"ok": True, "settings": s_clean})
+
+
+@app.route("/api/admin/tasks", methods=["POST"])
+def api_admin_tasks():
+    if not is_admin_request_authorized():
+        return jsonify({"error": "Unauthorized"}), 401
+    data = request.get_json(silent=True) or {}
+    action = (data.get("action") or "add").strip().lower()
+    s = get_settings()
+    tasks = list(s.get("tasks") or [])
+
+    if action == "delete":
+        task_id = (data.get("task_id") or "").strip()
+        tasks = [t for t in tasks if str(t.get("task_id")) != task_id]
+        update_settings({"tasks": tasks})
+        return jsonify({"ok": True, "tasks": tasks})
+
+    task_id = (data.get("task_id") or f"task_{int(time.time())}").strip()
+    title = (data.get("title") or "").strip()
+    url = (data.get("url") or "").strip()
+    try:
+        reward = float(data.get("reward") or 0)
+    except (TypeError, ValueError):
+        reward = 0.0
+    if not title or reward <= 0:
+        return jsonify({"error": "Task title and positive reward required"}), 400
+
+    tasks = [t for t in tasks if str(t.get("task_id")) != task_id]
+    tasks.append({"task_id": task_id, "title": title, "reward": reward, "url": url})
+    update_settings({"tasks": tasks})
+    return jsonify({"ok": True, "tasks": tasks})
+
+
+@app.route("/api/admin/withdrawals/<wd_id>/<action>", methods=["POST"])
+def api_admin_withdrawal_action(wd_id, action):
+    if not is_admin_request_authorized():
+        return jsonify({"error": "Unauthorized"}), 401
+    if action not in ("approve", "reject"):
+        return jsonify({"error": "Invalid action"}), 400
+    ok, msg = _apply_wd_decision(wd_id, action)
+    if not ok:
+        return jsonify({"error": msg}), 400
+    return jsonify({"ok": True, "message": msg})
 
 
 @app.route(f"/webhook/{BOT_TOKEN}", methods=["POST"])
