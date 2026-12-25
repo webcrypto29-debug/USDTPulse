@@ -43,13 +43,26 @@ DEFAULT_SETTINGS = {
     "min_referrals": 3,
     "ref_bonus": 1.0,
     "withdraw_unlock_date": "2027-01-05",
-    "required_channel": "",
+    "required_channel": "@DropAlertsIn",
     "tasks": [
-        {"task_id": "tg_channel", "title": "Join Official Channel", "reward": 2.0, "url": "https://t.me/USDTPulse_bot"},
+        {"task_id": "tg_channel", "title": "Join Official Channel", "reward": 2.0, "url": "https://t.me/DropAlertsIn"},
         {"task_id": "share_bot", "title": "Share with 1 Friend", "reward": 1.5, "url": "https://t.me/USDTPulse_bot"},
         {"task_id": "trust_setup", "title": "Check Trust Wallet Guide", "reward": 1.0, "url": "https://trustwallet.com"},
     ],
 }
+
+
+def normalize_channel_handle(val: str) -> str:
+    v = (val or "").strip()
+    if not v or v.lower() in ("none", "off", "-"):
+        return ""
+    for prefix in ("https://t.me/", "http://t.me/", "t.me/"):
+        if v.lower().startswith(prefix):
+            v = v[len(prefix):].split("?")[0].strip("/")
+            break
+    if v.startswith("+") or v.lower().startswith("joinchat/"):
+        return ""
+    return v if v.startswith("@") else f"@{v}"
 
 
 def get_settings():
@@ -64,6 +77,7 @@ def get_settings():
             doc = settings_col.find_one({"_id": "global"}) or dict(DEFAULT_SETTINGS)
         merged = dict(DEFAULT_SETTINGS)
         merged.update(doc)
+        merged["required_channel"] = normalize_channel_handle(merged.get("required_channel") or "")
         return merged
     except Exception as exc:
         print("SETTINGS_ERR:", repr(exc), flush=True)
@@ -72,6 +86,8 @@ def get_settings():
 
 def update_settings(patch: dict):
     clean_patch = {k: v for k, v in patch.items() if k != "_id"}
+    if "required_channel" in clean_patch:
+        clean_patch["required_channel"] = normalize_channel_handle(clean_patch["required_channel"])
     settings_col.update_one(
         {"_id": "global"},
         {"$set": clean_patch, "$setOnInsert": {"_id": "global"}},
@@ -96,7 +112,7 @@ def get_required_task_ids(s: dict) -> set[str]:
 
 
 def is_user_channel_verified(tg_id: int, s: dict) -> bool:
-    channel = (s.get("required_channel") or "").strip()
+    channel = normalize_channel_handle(s.get("required_channel") or "")
     if not channel:
         return True
     try:
@@ -296,7 +312,7 @@ def handle_start(message):
         s = get_settings()
         title = html.escape(str(s["bot_title"]))
         sym = html.escape(str(s["token_symbol"]))
-        req_channel = (s.get("required_channel") or "").strip()
+        req_channel = normalize_channel_handle(s.get("required_channel") or "")
         channel_line = f"Channel: {html.escape(req_channel)}\n" if req_channel else ""
 
         message_text = (
@@ -345,7 +361,7 @@ def handle_admin(message):
         f"<code>/set_cycle 2</code>\n"
         f"<code>/set_min_wd 10</code>\n"
         f"<code>/set_refs 3</code>\n"
-        f"<code>/set_channel @YourChannel</code> or <code>none</code>\n"
+        f"<code>/set_channel @DropAlertsIn</code> or <code>none</code>\n"
         f"<code>/set_wd_date 2027-01-10</code> or <code>open</code>"
     )
     bot.reply_to(message, text)
@@ -413,10 +429,9 @@ def cmd_set_channel(message):
         return
     parts = (message.text or "").split(maxsplit=1)
     if len(parts) < 2:
-        bot.reply_to(message, "Usage: <code>/set_channel @ChannelUsername</code> or <code>/set_channel none</code>")
+        bot.reply_to(message, "Usage: <code>/set_channel @DropAlertsIn</code> or <code>/set_channel none</code>")
         return
-    val = parts[1].strip()
-    channel = "" if val.lower() in ("none", "off", "-") else val
+    channel = normalize_channel_handle(parts[1])
     update_settings({"required_channel": channel})
     bot.reply_to(message, f"Required channel updated to <b>{html.escape(channel or 'None')}</b>.")
 
@@ -512,6 +527,9 @@ def api_state():
     user = users_col.find_one({"tg_id": tg_id}) or user
     s = get_settings()
 
+    req_channel = normalize_channel_handle(s.get("required_channel") or "")
+    channel_verified = is_user_channel_verified(tg_id, s) if req_channel else True
+
     bot_username = "USDTPulse_bot"
     try:
         me = bot.get_me()
@@ -560,12 +578,13 @@ def api_state():
         "mining": build_mining_state(user, s),
         "withdrawals": wds,
         "withdraw_unlocked": withdraw_unlocked,
+        "channel_verified": channel_verified,
         "rules": {
             "joining_bonus": float(s.get("joining_bonus", 10.0)),
             "min_withdraw": float(s["min_withdraw"]),
             "min_referrals": min_refs,
             "ref_bonus": float(s["ref_bonus"]),
-            "required_channel": (s.get("required_channel") or "").strip(),
+            "required_channel": req_channel,
             "required_tasks_count": req_count,
             "withdraw_unlock_date": (s.get("withdraw_unlock_date") or "").strip(),
         },
@@ -580,6 +599,14 @@ def api_mine_start():
         return jsonify({"error": "tg_id required"}), 400
     user = ensure_user(tg_id)
     s = get_settings()
+    req_channel = normalize_channel_handle(s.get("required_channel") or "")
+    if req_channel and not is_user_channel_verified(tg_id, s):
+        return jsonify({
+            "error": f"Join {req_channel} first, then verify to start mining.",
+            "code": "CHANNEL_REQUIRED",
+            "required_channel": req_channel,
+        }), 403
+
     now = int(time.time())
     if user.get("mining_ends_at") and now < int(user["mining_ends_at"]):
         return jsonify({"error": "Mining cycle already active"}), 400
@@ -624,8 +651,13 @@ def api_task_claim():
     if not task:
         return jsonify({"error": "Task not found"}), 404
 
-    if (s.get("required_channel") or "").strip() and not is_user_channel_verified(tg_id, s):
-        return jsonify({"error": f"Join {s['required_channel']} first to verify tasks."}), 400
+    req_channel = normalize_channel_handle(s.get("required_channel") or "")
+    if req_channel and not is_user_channel_verified(tg_id, s):
+        return jsonify({
+            "error": f"Join {req_channel} first to verify tasks.",
+            "code": "CHANNEL_REQUIRED",
+            "required_channel": req_channel,
+        }), 403
 
     ensure_user(tg_id)
     reward = float(task["reward"])
