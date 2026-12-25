@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>{{ bot_title }}</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <!-- Optional: Web App ke andar Telegram Mini App ad SDK yahan attach karein -->
+  <script id="miniapp-ad-sdk" src="" async></script>
+  <style>
+    :root {
+      --bg: #0b0e11;
+      --card: #141920;
+      --accent: #26a17b;
+      --accent-soft: rgba(38, 161, 123, 0.16);
+      --text: #f3f6f9;
+      --muted: #8b96a5;
+      --border: #232b36;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding-bottom: 78px;
+    }
+    .topbar {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 14px 16px; border-bottom: 1px solid var(--border); background: #0e1217;
+    }
+    .brand { font-weight: 700; font-size: 16px; display: flex; align-items: center; gap: 8px; }
+    .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 12px var(--accent); }
+    .bal-pill { background: var(--accent-soft); color: #5ce0b5; padding: 6px 12px; border-radius: 999px; font-weight: 700; font-size: 13px; }
+    .container { padding: 16px; max-width: 520px; margin: 0 auto; }
+    .page { display: none; }
+    .page.active { display: block; }
+    .card {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 16px; padding: 16px; margin-bottom: 12px;
+    }
+    .ring-wrap { display: flex; flex-direction: column; align-items: center; padding: 18px 0; position: relative; }
+    .ring {
+      width: 184px; height: 184px; border-radius: 50%;
+      border: 6px solid var(--border); border-top-color: var(--accent);
+      box-shadow: 0 0 36px rgba(38, 161, 123, 0.14);
+    }
+    .ring.active { animation: spin 3.2s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .ring-inner { position: absolute; top: 50%; transform: translateY(-50%); text-align: center; pointer-events: none; }
+    .timer { font-size: 24px; font-weight: 800; letter-spacing: 0.5px; }
+    .sub { font-size: 12px; color: var(--muted); margin-top: 4px; }
+    .btn {
+      width: 100%; border: 0; border-radius: 12px; padding: 14px;
+      font-size: 15px; font-weight: 700; cursor: pointer;
+      background: var(--accent); color: #06130e;
+    }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    .task-row {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 12px 0; border-bottom: 1px solid var(--border);
+    }
+    .task-row:last-child { border-bottom: 0; }
+    .pill-btn {
+      border: 0; border-radius: 8px; padding: 8px 12px; font-weight: 700;
+      background: var(--accent); color: #06130e; cursor: pointer;
+    }
+    input {
+      width: 100%; padding: 12px; border-radius: 10px;
+      border: 1px solid var(--border); background: #0d1117; color: var(--text);
+      margin: 8px 0 12px; font-size: 14px;
+    }
+    .nav {
+      position: fixed; bottom: 0; left: 0; right: 0;
+      display: grid; grid-template-columns: repeat(4, 1fr);
+      background: #0e1217; border-top: 1px solid var(--border); padding: 8px 4px;
+    }
+    .nav button {
+      background: none; border: 0; color: var(--muted); font-size: 12px;
+      font-weight: 600; padding: 6px 2px; cursor: pointer;
+    }
+    .nav button.active { color: #5ce0b5; }
+    .msg { font-size: 13px; color: #5ce0b5; min-height: 18px; margin-top: 8px; text-align: center; }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <div class="brand"><span class="dot"></span> {{ bot_title }}</div>
+    <div class="bal-pill" id="topBalance">0.0000 {{ token_symbol }}</div>
+  </div>
+
+  <div class="container">
+    <section id="page-home" class="page active">
+      <div class="card ring-wrap">
+        <div class="ring" id="mineRing"></div>
+        <div class="ring-inner">
+          <div class="timer" id="timerText">02:00:00</div>
+          <div class="sub" id="statusText">Ready to Mine {{ token_symbol }}</div>
+          <div class="sub" id="hashText">Hashrate: 0.00 MH/s</div>
+        </div>
+      </div>
+      <button class="btn" id="mineBtn" onclick="onMineClick()">Start Mining (Watch Ad)</button>
+      <div class="msg" id="mineMsg"></div>
+    </section>
+
+    <section id="page-tasks" class="page">
+      <div class="card">
+        <h3 style="margin:0 0 8px;">{{ token_symbol }} Tasks</h3>
+        <div id="tasksList">Loading...</div>
+      </div>
+    </section>
+
+    <section id="page-refer" class="page">
+      <div class="card">
+        <h3 style="margin:0 0 6px;">Invite Friends</h3>
+        <div class="sub" id="refStats">Referrals: 0 / 3 required for withdrawal</div>
+        <input id="refLink" readonly />
+        <button class="btn" onclick="copyRef()">Copy Referral Link</button>
+      </div>
+    </section>
+
+    <section id="page-wallet" class="page">
+      <div class="card">
+        <h3 style="margin:0 0 6px;">Trust Wallet ({{ token_symbol }})</h3>
+        <div class="sub" id="wdRule">Min withdraw: 10 {{ token_symbol }} • 3 referrals required</div>
+        <input id="walletInput" placeholder="Enter Trust Wallet address or URL" />
+        <input id="amountInput" type="number" step="0.01" placeholder="Amount to withdraw" />
+        <button class="btn" id="wdBtn" onclick="submitWithdraw()">Request Withdrawal</button>
+        <div class="msg" id="wdMsg"></div>
+      </div>
+      <div class="card">
+        <h4 style="margin:0 0 8px;">Recent Requests</h4>
+        <div id="wdHistory">No requests yet.</div>
+      </div>
+    </section>
+  </div>
+
+  <nav class="nav">
+    <button class="active" data-tab="home" onclick="switchTab('home', this)">Mining</button>
+    <button data-tab="tasks" onclick="switchTab('tasks', this)">Tasks</button>
+    <button data-tab="refer" onclick="switchTab('refer', this)">Referral</button>
+    <button data-tab="wallet" onclick="switchTab('wallet', this)">Wallet</button>
+  </nav>
+
+  <script>
+    const tg = window.Telegram?.WebApp;
+    if (tg) { tg.ready(); tg.expand(); }
+    const user = tg?.initDataUnsafe?.user || { id: 5911965767, username: "admin_preview", first_name: "Admin" };
+    let state = null;
+    let countdownInterval = null;
+
+    function switchTab(tab, btn) {
+      document.querySelectorAll(".page").forEach(p => p.classList.remove("active"));
+      document.querySelectorAll(".nav button").forEach(b => b.classList.remove("active"));
+      document.getElementById("page-" + tab).classList.add("active");
+      btn.classList.add("active");
+    }
+
+    function fmtSec(sec) {
+      const h = String(Math.floor(sec / 3600)).padStart(2, "0");
+      const m = String(Math.floor((sec % 3600) / 60)).padStart(2, "0");
+      const s = String(sec % 60).padStart(2, "0");
+      return `${h}:${m}:${s}`;
+    }
+
+    async function showRewardedAd() {
+      if (typeof window.showAd === "function") {
+        try { await window.showAd(); return true; } catch (e) { return false; }
+      }
+      if (typeof window.show_9876543 === "function") {
+        try { await window.show_9876543(); return true; } catch (e) { return false; }
+      }
+      return true;
+    }
+
+    async function loadState() {
+      const res = await fetch("/api/state", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ tg_id: user.id, username: user.username, first_name: user.first_name })
+      });
+      state = await res.json();
+      if (state.error) {
+        document.getElementById("statusText").textContent = state.error;
+        return;
+      }
+      render();
+    }
+
+    function render() {
+      const sym = state.token_symbol;
+      document.getElementById("topBalance").textContent = `${Number(state.balance).toFixed(4)} ${sym}`;
+      document.getElementById("walletInput").value = state.wallet_address || "";
+      document.getElementById("refStats").textContent =
+        `Referrals: ${state.referrals_count} / ${state.rules.min_referrals} required for withdrawal`;
+      document.getElementById("refLink").value =
+        `https://t.me/${tg?.initDataUnsafe?.receiver?.username || "YourBot"}?start=${user.id}`;
+      document.getElementById("wdRule").textContent =
+        `Min withdraw: ${state.rules.min_withdraw} ${sym} • ${state.rules.min_referrals} referrals required`;
+
+      clearInterval(countdownInterval);
+      let rem = state.mining.remaining_sec;
+      const ring = document.getElementById("mineRing");
+      const btn = document.getElementById("mineBtn");
+      const statusEl = document.getElementById("statusText");
+      const hashEl = document.getElementById("hashText");
+
+      if (state.mining.status === "claimable") {
+        ring.classList.remove("active");
+        document.getElementById("timerText").textContent = "00:00:00";
+        statusEl.textContent = `Cycle complete! Claim +${state.mining.reward} ${sym}`;
+        hashEl.textContent = "Hashrate: 0.00 MH/s";
+        btn.disabled = false;
+        btn.textContent = `Claim ${state.mining.reward} ${sym}`;
+        btn.dataset.mode = "claim";
+      } else if (state.mining.status === "mining") {
+        ring.classList.add("active");
+        btn.disabled = true;
+        btn.textContent = "Mining Active...";
+        btn.dataset.mode = "busy";
+        const tick = () => {
+          document.getElementById("timerText").textContent = fmtSec(rem);
+          statusEl.textContent = `Mining ${sym} on server...`;
+          hashEl.textContent = `Hashrate: ${(120 + Math.random() * 35).toFixed(2)} MH/s`;
+          if (rem <= 0) { clearInterval(countdownInterval); loadState(); }
+          rem -= 1;
+        };
+        tick();
+        countdownInterval = setInterval(tick, 1000);
+      } else {
+        ring.classList.remove("active");
+        document.getElementById("timerText").textContent = fmtSec(state.mining.duration_sec);
+        statusEl.textContent = `Ready to Mine ${sym}`;
+        hashEl.textContent = "Hashrate: 0.00 MH/s";
+        btn.disabled = false;
+        btn.textContent = "Start Mining (Watch Ad)";
+        btn.dataset.mode = "start";
+      }
+
+      const tasksEl = document.getElementById("tasksList");
+      tasksEl.innerHTML = state.tasks.map(t => {
+        const done = state.completed_tasks.includes(t.task_id);
+        return `<div class="task-row">
+          <div><b>${t.title}</b><div class="sub">+${t.reward} ${sym}</div></div>
+          <button class="pill-btn" ${done ? "disabled" : ""} onclick="claimTask('${t.task_id}', '${t.url}')">${done ? "Done" : "Claim"}</button>
+        </div>`;
+      }).join("");
+
+      const histEl = document.getElementById("wdHistory");
+      histEl.innerHTML = state.withdrawals.length
+        ? state.withdrawals.map(w => `<div class="task-row"><div><b>${w.amount} ${sym}</b><div class="sub">${w.wallet_address.slice(0, 14)}...</div></div><span>${w.status}</span></div>`).join("")
+        : "No requests yet.";
+    }
+
+    async function onMineClick() {
+      const btn = document.getElementById("mineBtn");
+      const msg = document.getElementById("mineMsg");
+      msg.textContent = "";
+      if (btn.dataset.mode === "start") {
+        btn.disabled = true;
+        msg.textContent = "Loading rewarded ad...";
+        const ok = await showRewardedAd();
+        if (!ok) {
+          msg.textContent = "Ad could not complete.";
+          btn.disabled = false;
+          return;
+        }
+        const res = await fetch("/api/mine/start", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ tg_id: user.id })
+        });
+        const data = await res.json();
+        msg.textContent = data.ok ? "2-hour mining started!" : (data.error || "Error");
+        await loadState();
+      } else if (btn.dataset.mode === "claim") {
+        const res = await fetch("/api/mine/claim", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ tg_id: user.id })
+        });
+        const data = await res.json();
+        msg.textContent = data.ok ? `Claimed +${data.reward} ${state.token_symbol}!` : (data.error || "Error");
+        await loadState();
+      }
+    }
+
+    async function claimTask(taskId, url) {
+      if (url) window.open(url, "_blank");
+      await fetch("/api/task/claim", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ tg_id: user.id, task_id: taskId })
+      });
+      await loadState();
+    }
+
+    function copyRef() {
+      const el = document.getElementById("refLink");
+      el.select();
+      navigator.clipboard?.writeText(el.value);
+    }
+
+    async function submitWithdraw() {
+      const wallet = document.getElementById("walletInput").value.trim();
+      const amount = parseFloat(document.getElementById("amountInput").value || "0");
+      const msg = document.getElementById("wdMsg");
+      const res = await fetch("/api/withdraw", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ tg_id: user.id, wallet_address: wallet, amount })
+      });
+      const data = await res.json();
+      msg.textContent = data.ok ? "Withdrawal sent for manual approval!" : (data.error || "Failed");
+      await loadState();
+    }
+
+    loadState();
+  </script>
+</body>
+</html>
