@@ -233,6 +233,13 @@ def ensure_user(tg_id: int, username: str = "", first_name: str = "", referrer_i
                 updates["username"] = username
             if first_name and existing.get("first_name") != first_name:
                 updates["first_name"] = first_name
+            if (
+                not existing.get("referrer_id")
+                and referrer_id
+                and int(referrer_id) != tg_id
+                and users_col.find_one({"tg_id": int(referrer_id)})
+            ):
+                updates["referrer_id"] = int(referrer_id)
             users_col.update_one({"tg_id": tg_id}, {"$set": updates})
             existing.update(updates)
             return existing
@@ -558,10 +565,12 @@ def _apply_wd_decision(wd_id: str, action: str):
             pass
         return True, "Approved"
     else:
-        withdrawals_col.update_one(
+        wd_updated = withdrawals_col.find_one_and_update(
             {"wd_id": wd_id, "status": "pending"},
             {"$set": {"status": "rejected", "reviewed_at": int(time.time())}},
         )
+        if not wd_updated:
+            return False, "Already processed"
         users_col.update_one({"tg_id": wd["tg_id"]}, {"$inc": {"balance": float(wd["amount"])}})
         try:
             bot.send_message(
@@ -618,7 +627,8 @@ def api_state():
     if not tg_id:
         return jsonify({"error": "tg_id is required"}), 400
     tg_id = int(tg_id)
-    user = ensure_user(tg_id, data.get("username", ""), data.get("first_name", ""))
+    ref_id = int(data["start_param"]) if str(data.get("start_param") or "").isdigit() else None
+    user = ensure_user(tg_id, data.get("username", ""), data.get("first_name", ""), referrer_id=ref_id)
     sync_referrer_qualification(tg_id)
     user = users_col.find_one({"tg_id": tg_id}) or user
     s = get_settings()
@@ -749,7 +759,7 @@ def api_ads_claim():
     if not tg_id:
         return jsonify({"error": "tg_id is required"}), 400
     if not data.get("ad_completed"):
-        return jsonify({"error": "Ad poora dekho, tabhi reward milega."}), 400
+        return jsonify({"error": "Please complete the ad to receive the reward."}), 400
 
     user = ensure_user(tg_id)
     s = get_settings()
@@ -839,7 +849,7 @@ def api_task_claim():
     task_chat = extract_tg_chat_ref(task)
     if task_chat and not is_user_in_chat(tg_id, task_chat):
         return jsonify({
-            "error": f"Pehle {task_chat} join karo, uske baad hi task claim hoga.",
+            "error": f"Please join {task_chat} first before claiming this task.",
             "code": "TASK_CHANNEL_REQUIRED",
             "required_channel": task_chat,
         }), 403
