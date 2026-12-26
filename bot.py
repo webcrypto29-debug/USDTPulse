@@ -966,6 +966,36 @@ def api_admin_settings():
     return jsonify({"ok": True, "settings": s_clean})
 
 
+@app.route("/api/admin/broadcast", methods=["POST"])
+def api_admin_broadcast():
+    if not is_admin_request_authorized():
+        return jsonify({"error": "Unauthorized"}), 401
+    data = request.get_json(silent=True) or {}
+    text = (data.get("text") or "").strip()
+    if not text:
+        return jsonify({"error": "Broadcast text is required"}), 400
+
+    sent = 0
+    failed = 0
+    kb = InlineKeyboardMarkup()
+    kb.add(InlineKeyboardButton("Open App", web_app=WebAppInfo(url=get_webapp_url())))
+
+    cursor = users_col.find({}, {"_id": 0, "tg_id": 1})
+    for u in cursor:
+        tg_id = u.get("tg_id")
+        if not tg_id:
+            continue
+        try:
+            bot.send_message(int(tg_id), text, reply_markup=kb)
+            sent += 1
+        except Exception:
+            failed += 1
+        if (sent + failed) % 25 == 0:
+            time.sleep(0.2)
+
+    return jsonify({"ok": True, "sent": sent, "failed": failed})
+
+
 @app.route("/api/admin/tasks", methods=["POST"])
 def api_admin_tasks():
     if not is_admin_request_authorized():
@@ -984,6 +1014,7 @@ def api_admin_tasks():
     task_id = (data.get("task_id") or f"task_{int(time.time())}").strip()
     title = (data.get("title") or "").strip()
     url = (data.get("url") or "").strip()
+    channel = normalize_channel_handle(data.get("channel") or "")
     try:
         reward = float(data.get("reward") or 0)
     except (TypeError, ValueError):
@@ -992,7 +1023,10 @@ def api_admin_tasks():
         return jsonify({"error": "Task title and positive reward required"}), 400
 
     tasks = [t for t in tasks if str(t.get("task_id")) != task_id]
-    tasks.append({"task_id": task_id, "title": title, "reward": reward, "url": url})
+    task_doc = {"task_id": task_id, "title": title, "reward": reward, "url": url}
+    if channel:
+        task_doc["channel"] = channel
+    tasks.append(task_doc)
     update_settings({"tasks": tasks})
     return jsonify({"ok": True, "tasks": tasks})
 
