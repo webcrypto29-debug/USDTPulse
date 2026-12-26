@@ -1,4 +1,5 @@
 import os
+import re
 import time
 import math
 import hmac
@@ -68,6 +69,33 @@ def normalize_channel_handle(val: str) -> str:
     if v.startswith("+") or v.lower().startswith("joinchat/"):
         return ""
     return v if v.startswith("@") else f"@{v}"
+
+
+def extract_tg_chat_ref(task: dict) -> str:
+    for field in ("channel", "chat_username", "url"):
+        raw = (task.get(field) or "").strip()
+        if not raw:
+            continue
+        m = re.match(r"^https?://t\.me/([A-Za-z0-9_]+)$", raw)
+        if m:
+            handle = m.group(1)
+            if not handle.lower().endswith("_bot"):
+                return f"@{handle}"
+        if raw.startswith("@"):
+            return raw
+    return ""
+
+
+def is_user_in_chat(tg_id: int, chat_ref: str) -> bool:
+    chat_ref = normalize_channel_handle(chat_ref)
+    if not chat_ref:
+        return True
+    try:
+        member = bot.get_chat_member(chat_ref, int(tg_id))
+        return getattr(member, "status", "") in ("member", "administrator", "creator")
+    except Exception as exc:
+        print("TASK_CHAT_CHECK_ERR:", chat_ref, tg_id, repr(exc), flush=True)
+        return False
 
 
 def get_settings():
@@ -390,7 +418,6 @@ def reminder_worker_loop():
             kb = InlineKeyboardMarkup()
             kb.add(InlineKeyboardButton("Open App", web_app=WebAppInfo(url=get_webapp_url())))
 
-            # 1) Mining completed notification
             mining_done_users = users_col.find({
                 "mining_ends_at": {"$lte": now, "$ne": None},
                 "mining_notified_at": {"$in": [None, 0]},
@@ -414,7 +441,6 @@ def reminder_worker_loop():
                 except Exception as exc:
                     print("MINE_NOTIFY_ERR:", tg_id, repr(exc), flush=True)
 
-            # 2) Inactive user withdrawal reminder (36h default)
             inactive_cutoff = now - inactive_sec
             inactive_users = users_col.find({
                 "last_active_at": {"$lte": inactive_cutoff},
@@ -722,6 +748,8 @@ def api_ads_claim():
     tg_id = int(data.get("tg_id") or 0)
     if not tg_id:
         return jsonify({"error": "tg_id is required"}), 400
+    if not data.get("ad_completed"):
+        return jsonify({"error": "Ad poora dekho, tabhi reward milega."}), 400
 
     user = ensure_user(tg_id)
     s = get_settings()
@@ -806,6 +834,14 @@ def api_task_claim():
             "error": f"Join {req_channel} first to verify tasks.",
             "code": "CHANNEL_REQUIRED",
             "required_channel": req_channel,
+        }), 403
+
+    task_chat = extract_tg_chat_ref(task)
+    if task_chat and not is_user_in_chat(tg_id, task_chat):
+        return jsonify({
+            "error": f"Pehle {task_chat} join karo, uske baad hi task claim hoga.",
+            "code": "TASK_CHANNEL_REQUIRED",
+            "required_channel": task_chat,
         }), 403
 
     ensure_user(tg_id)
