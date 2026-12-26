@@ -529,29 +529,43 @@
     async function watchAdsGram() {
       const btn = document.getElementById("watchAdBtn");
       btn.disabled = true;
+      let adCompleted = false;
+
       try {
         const blockId = String(state?.adsgram_block_id || DEFAULT_ADSGRAM_BLOCK_ID).trim();
-        if (blockId && typeof window.Adsgram === "function") {
-          const controller = window.Adsgram.init({ blockId });
-          await controller.show();
+        if (!blockId || !window.Adsgram || typeof window.Adsgram.init !== "function") {
+          showToast("Ad SDK load nahi hua. Baad me try karo.");
+          await loadState();
+          return;
         }
-        const res = await fetch("/api/ads/claim", {
-          method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ tg_id: user.id })
-        });
-        const data = await res.json();
-        if (res.status === 403 && data.code === "CHANNEL_REQUIRED") {
-          jumpTab("home"); enforceEntryGate(); openMineGate(data.required_channel, data.error); return;
-        }
-        if (data.ok) {
-          showToast(data.batch_completed
-            ? `Batch completed! Wait ${data.batch_cooldown_hours}h for next batch.`
-            : `Earned +${data.reward} ${state.token_symbol}!`);
-        } else {
-          showToast(data.error || "Ad reward unavailable.");
-        }
+        const controller = window.Adsgram.init({ blockId });
+        await controller.show();
+        adCompleted = true;
       } catch (e) {
-        showToast("Ad was not completed.");
+        showToast("Ad complete nahi hua, reward nahi milega.");
+        await loadState();
+        return;
+      }
+
+      if (!adCompleted) {
+        await loadState();
+        return;
+      }
+
+      const res = await fetch("/api/ads/claim", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ tg_id: user.id, ad_completed: true })
+      });
+      const data = await res.json();
+      if (res.status === 403 && data.code === "CHANNEL_REQUIRED") {
+        jumpTab("home"); enforceEntryGate(); openMineGate(data.required_channel, data.error); return;
+      }
+      if (data.ok) {
+        showToast(data.batch_completed
+          ? `Batch completed! Wait ${data.batch_cooldown_hours}h for next batch.`
+          : `Earned +${data.reward} ${state.token_symbol}!`);
+      } else {
+        showToast(data.error || "Ad reward unavailable.");
       }
       await loadState();
     }
@@ -587,12 +601,31 @@
       }
     }
     async function claimTaskFromEl(el) {
-      const tid = el.dataset.taskId, url = el.dataset.taskUrl;
-      if (url && /^https?:\/\//i.test(url)) { if (tg?.openLink) tg.openLink(url); else window.open(url, "_blank"); }
+      const tid = el.dataset.taskId;
+      const url = el.dataset.taskUrl || "";
+      const isTgChannel = /https?:\/\/t\.me\/(?!joinchat\/|\+)/i.test(url) && !/_bot$/i.test(url.split("?")[0]);
+
+      if (url && /^https?:\/\//i.test(url)) {
+        if (tg?.openLink) tg.openLink(url);
+        else window.open(url, "_blank");
+      }
+
+      if (isTgChannel) {
+        showToast("Channel join karke wapas aao, fir Claim dabao.");
+        return;
+      }
+
       const res = await fetch("/api/task/claim", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tg_id: user.id, task_id: tid }) });
       const data = await res.json();
-      if (res.status === 403 && data.code === "CHANNEL_REQUIRED") { jumpTab("home"); enforceEntryGate(); openMineGate(data.required_channel, data.error); return; }
+      if (res.status === 403 && (data.code === "CHANNEL_REQUIRED" || data.code === "TASK_CHANNEL_REQUIRED")) {
+        showToast(data.error || "Pehle channel join karo.");
+        if (data.code === "CHANNEL_REQUIRED") {
+          jumpTab("home"); enforceEntryGate(); openMineGate(data.required_channel, data.error);
+        }
+        return;
+      }
       if (data.ok) showToast(`Task +${data.reward} ${state.token_symbol}!`);
+      else showToast(data.error || "Task claim nahi hua.");
       await loadState();
     }
     function copyRef() { const el = document.getElementById("refLink"); el.select(); navigator.clipboard?.writeText(el.value); showToast("Referral link copied!"); }
