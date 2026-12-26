@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>{{ bot_title }}</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <script src="//libtl.com/sdk.js" data-zone="{{ monetag_zone_id or '12568989' }}" data-sdk="show_12568989"></script>
+  <script src="https://libtl.com/sdk.js" data-zone="{{ monetag_zone_id or '12568989' }}" data-sdk="show_12568989"></script>
   <script src="https://sad.adsgram.ai/js/sad.min.js"></script>
   <style>
     :root {
@@ -70,10 +70,7 @@
       color: #06211a; cursor: pointer; background: linear-gradient(90deg, #34d399 0%, #22d3ee 55%, #fbbf24 100%);
     }
     .btn:disabled { opacity: 0.55; cursor: not-allowed; }
-    .ad-slot {
-      margin-top: 14px; padding: 12px; border-radius: 14px; text-align: center; font-size: 12px; color: var(--muted);
-      background: rgba(9, 18, 32, 0.75); border: 1px dashed rgba(125, 211, 252, 0.35);
-    }
+    .ad-slot { display: none; }
     .section-title { font-size: 15px; font-weight: 800; margin: 0 0 12px; display: flex; justify-content: space-between; align-items: center; }
     .mini-list { display: flex; flex-direction: column; gap: 10px; }
     .row-card {
@@ -203,9 +200,7 @@
         </div>
         <button class="btn" id="mineBtn" onclick="onMineClick()">Start Mining</button>
         <p id="subMsg" style="font-size:12px;color:var(--muted);margin:10px 0 0;"></p>
-        <div class="ad-slot" id="monetagSlot">
-          Sponsored Mining Node • Zone: <b id="monetagZoneText">{{ monetag_zone_id or "12568989" }}</b> • Block: <b id="adsgramBlockText">{{ adsgram_block_id or "67982" }}</b>
-        </div>
+        <div class="ad-slot" id="monetagSlot"></div>
         <div class="mine-gate" id="mineChannelGate">
           <div style="font-size:14px;font-weight:800;color:var(--gold);margin-bottom:6px;">Channel Join Required</div>
           <div id="mineGateText" style="font-size:12px;color:var(--muted);margin-bottom:12px;"></div>
@@ -309,12 +304,17 @@
     const tg = window.Telegram?.WebApp;
     if (tg) { tg.ready(); tg.expand(); }
     const user = tg?.initDataUnsafe?.user || { id: 5911965767, username: "admin", first_name: "Admin" };
+    const startParam = tg?.initDataUnsafe?.start_param || "";
     const DEFAULT_ADSGRAM_BLOCK_ID = "67982";
     const DEFAULT_MONETAG_ZONE_ID = "12568989";
-    let state = null, timer = null, adTimer = null;
+    let state = null, timer = null, adTimer = null, isLoadingState = false;
 
     function escapeHtml(str) {
-      return String(str ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+      return String(str ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
     }
     function getChannelUrl(ch) {
       const clean = String(ch || "DropAlertsIn").replace(/^@/, "").trim();
@@ -348,7 +348,11 @@
     }
     async function verifyEntryGate() {
       document.getElementById("entryGateErr").textContent = "Checking membership...";
-      await loadState();
+      const ok = await loadState();
+      if (!ok) {
+        document.getElementById("entryGateErr").textContent = "Could not sync with server. Please try again.";
+        return;
+      }
       if (state?.channel_verified !== true) {
         document.getElementById("entryGateErr").textContent = "Membership not detected yet. Join the channel and tap Verify again.";
       } else {
@@ -384,17 +388,32 @@
     function showToast(msg) {
       const el = document.getElementById("toast");
       el.textContent = msg; el.style.display = "block";
-      setTimeout(() => el.style.display = "none", 2400);
+      setTimeout(() => el.style.display = "none", 2600);
     }
     async function loadState() {
+      if (isLoadingState) return false;
+      isLoadingState = true;
       try {
         const res = await fetch("/api/state", {
           method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ tg_id: user.id, username: user.username, first_name: user.first_name })
+          body: JSON.stringify({
+            tg_id: user.id,
+            username: user.username,
+            first_name: user.first_name,
+            start_param: startParam
+          })
         });
         const data = await res.json();
-        if (!data.error) { state = data; render(); }
-      } catch (e) { showToast("Syncing state..."); }
+        if (!res.ok || data.error) return false;
+        state = data;
+        render();
+        return true;
+      } catch (e) {
+        showToast("Syncing state...");
+        return false;
+      } finally {
+        isLoadingState = false;
+      }
     }
     function renderAdSection() {
       const ads = state.ads || {};
@@ -451,8 +470,6 @@
       document.getElementById("welcomeText").textContent = `New miners get +${Number(rules.joining_bonus || 10).toFixed(2)} ${state.token_symbol} joining credit`;
       document.getElementById("rewardVal").textContent = `${Number(state.mining.reward).toFixed(2)} ${state.token_symbol}`;
       document.getElementById("walletInput").value = state.wallet_address || "";
-      document.getElementById("monetagZoneText").textContent = state.monetag_zone_id || DEFAULT_MONETAG_ZONE_ID;
-      document.getElementById("adsgramBlockText").textContent = state.adsgram_block_id || DEFAULT_ADSGRAM_BLOCK_ID;
 
       document.getElementById("refCoins").textContent = `${Number(bk.referrals || 0).toFixed(2)} ${state.token_symbol}`;
       document.getElementById("refCount").textContent = state.referrals_count;
@@ -522,7 +539,7 @@
       try {
         await window.show_12568989();
       } catch (e) {
-        // Ignore ad error so mining flow still proceeds
+        // Ignore ad errors so mining flow still proceeds
       }
     }
 
@@ -534,7 +551,7 @@
       try {
         const blockId = String(state?.adsgram_block_id || DEFAULT_ADSGRAM_BLOCK_ID).trim();
         if (!blockId || !window.Adsgram || typeof window.Adsgram.init !== "function") {
-          showToast("Ad SDK load nahi hua. Baad me try karo.");
+          showToast("Ads currently unavailable. Please try again later.");
           await loadState();
           return;
         }
@@ -542,7 +559,7 @@
         await controller.show();
         adCompleted = true;
       } catch (e) {
-        showToast("Ad complete nahi hua, reward nahi milega.");
+        showToast("Ad was not completed, no reward issued.");
         await loadState();
         return;
       }
@@ -562,10 +579,10 @@
       }
       if (data.ok) {
         showToast(data.batch_completed
-          ? `Batch completed! Wait ${data.batch_cooldown_hours}h for next batch.`
+          ? `Batch completed! Wait ${data.batch_cooldown_hours} hours for next batch.`
           : `Earned +${data.reward} ${state.token_symbol}!`);
       } else {
-        showToast(data.error || "Ad reward unavailable.");
+        showToast(data.error || "Ad reward could not be claimed.");
       }
       await loadState();
     }
@@ -582,8 +599,12 @@
     }
     async function verifyAndStartMining() {
       document.getElementById("mineGateErr").textContent = "Checking membership...";
-      await loadState();
-      if (state && state.channel_verified !== true) { openMineGate(state.rules?.required_channel, "Membership not detected yet. Join the channel and tap Verify again."); return; }
+      const ok = await loadState();
+      if (!ok) {
+        document.getElementById("mineGateErr").textContent = "Could not verify with server. Please try again.";
+        return;
+      }
+      if (state && state.channel_verified !== true) { openMineGate(state.rules?.required_channel, "Membership not verified yet. Join the channel and tap Verify again."); return; }
       hideMineGate(); await startMiningRequest();
     }
     async function onMineClick() {
@@ -611,24 +632,35 @@
       }
 
       if (isTgChannel) {
-        showToast("Channel join karke wapas aao, fir Claim dabao.");
+        showToast("Please join the channel, return here, and tap Claim.");
         return;
       }
 
       const res = await fetch("/api/task/claim", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tg_id: user.id, task_id: tid }) });
       const data = await res.json();
       if (res.status === 403 && (data.code === "CHANNEL_REQUIRED" || data.code === "TASK_CHANNEL_REQUIRED")) {
-        showToast(data.error || "Pehle channel join karo.");
+        showToast(data.error || "Please join the channel first.");
         if (data.code === "CHANNEL_REQUIRED") {
           jumpTab("home"); enforceEntryGate(); openMineGate(data.required_channel, data.error);
         }
         return;
       }
       if (data.ok) showToast(`Task +${data.reward} ${state.token_symbol}!`);
-      else showToast(data.error || "Task claim nahi hua.");
+      else showToast(data.error || "Task claim failed.");
       await loadState();
     }
-    function copyRef() { const el = document.getElementById("refLink"); el.select(); navigator.clipboard?.writeText(el.value); showToast("Referral link copied!"); }
+    async function copyRef() {
+      const el = document.getElementById("refLink");
+      el.select();
+      el.setSelectionRange(0, el.value.length);
+      try {
+        if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(el.value);
+        else document.execCommand("copy");
+      } catch (e) {
+        document.execCommand("copy");
+      }
+      showToast("Referral link copied!");
+    }
     async function submitWithdraw() {
       const currentRefs = Number(state?.referrals_count || 0);
       const minRefs = Number(state?.rules?.min_referrals ?? 3);
@@ -639,9 +671,13 @@
 
       const wallet = document.getElementById("walletInput").value.trim();
       const amount = parseFloat(document.getElementById("amountInput").value || 0);
+      if (!Number.isFinite(amount) || amount <= 0) {
+        showToast("Please enter a valid withdrawal amount.");
+        return;
+      }
       const res = await fetch("/api/withdraw", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tg_id: user.id, wallet_address: wallet, amount }) });
       const data = await res.json();
-      if (data.ok) { showToast("Withdrawal sent for approval!"); document.getElementById("amountInput").value = ""; } else { alert(data.error || "Withdrawal locked."); }
+      if (data.ok) { showToast("Withdrawal request submitted for approval!"); document.getElementById("amountInput").value = ""; } else { showToast(data.error || "Withdrawal is locked."); }
       await loadState();
     }
     loadState();
